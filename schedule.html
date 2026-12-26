@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14181f">
+<title>Schedule · Window Lights</title>
+<link rel="stylesheet" href="common.css">
+</head>
+<body>
+<main>
+  <p class="hint" id="nextText" style="margin-top:0"></p>
+  <div id="entries"><p class="empty">Loading…</p></div>
+  <div class="row">
+    <button id="btnAdd">+ Add a schedule entry</button>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <button class="primary" id="btnSave">Save schedule</button>
+  </div>
+  <p class="hint">Changes take effect when you save. Entries higher in the list win when two overlap.
+    For lights to switch off at the end time, the playlist needs “All lights off” in its Lead out (the Playlists page can add it).</p>
+
+  <div class="card" id="editor" hidden>
+    <h3 id="edTitle">Schedule entry</h3>
+    <label for="edPlaylist">Playlist</label>
+    <select id="edPlaylist"></select>
+
+    <label for="edDays">Days</label>
+    <select id="edDays"></select>
+    <div class="checks" id="edMask" hidden></div>
+
+    <label>Start</label>
+    <div class="inline">
+      <select id="edStartKind"></select>
+      <input type="time" id="edStartTime" step="60">
+    </div>
+    <div class="inline" id="edStartOffWrap"><span class="muted" style="flex:none">Offset</span><input type="number" id="edStartOff" step="5" min="-120" max="120" aria-label="Minutes before or after"><span class="muted" style="flex:none">min</span></div>
+
+    <label>End</label>
+    <div class="inline">
+      <select id="edEndKind"></select>
+      <input type="time" id="edEndTime" step="60">
+    </div>
+    <div class="inline" id="edEndOffWrap"><span class="muted" style="flex:none">Offset</span><input type="number" id="edEndOff" step="5" min="-120" max="120" aria-label="Minutes before or after"><span class="muted" style="flex:none">min</span></div>
+
+    <label>First and last day</label>
+    <div class="inline">
+      <span id="edStartHoliday" hidden></span><input type="date" id="edStartDate" aria-label="First day">
+      <span class="muted" style="flex:none">to</span>
+      <span id="edEndHoliday" hidden></span><input type="date" id="edEndDate" aria-label="Last day">
+    </div>
+    <div class="checks" id="edYearlyWrap"><label><input type="checkbox" id="edYearly"> Every year (the year is ignored)</label></div>
+    <button class="small" id="edUseDates" type="button" style="margin-top:8px" hidden>Use dates instead of the holiday</button>
+
+    <label for="edRepeat">While it’s on</label>
+    <select id="edRepeat">
+      <option value="1">Repeat the playlist until the end time</option>
+      <option value="0">Play it once</option>
+    </select>
+
+    <label for="edStop">At the end time</label>
+    <select id="edStop">
+      <option value="0">Graceful: finish the current step, then play the Lead out</option>
+      <option value="2">Graceful loop: finish the current loop, then play the Lead out</option>
+      <option value="1">Hard stop: stop immediately (may skip the Lead out)</option>
+    </select>
+
+    <div class="checks" style="margin-top:12px"><label><input type="checkbox" id="edEnabled"> Turned on</label></div>
+
+    <div class="row" style="margin-top:14px">
+      <button class="primary" id="edOk">Done</button>
+      <button id="edCancel">Cancel</button>
+      <button class="danger" id="edDelete">Delete</button>
+    </div>
+  </div>
+</main>
+
+<script src="fpp.js"></script>
+<script>
+frame('schedule.html', 'Schedule');
+
+/* FPP day codes. 65536 + bits = a custom set of days. */
+const DAY_CODES = [[7, 'Every day'], [8, 'Weekdays (Mon–Fri)'], [9, 'Weekends (Sat–Sun)'], [13, 'Friday and Saturday'], [12, 'Sunday to Thursday'],
+  [10, 'Mon, Wed, Fri'], [11, 'Tue and Thu'], [0, 'Sundays'], [1, 'Mondays'], [2, 'Tuesdays'], [3, 'Wednesdays'], [4, 'Thursdays'], [5, 'Fridays'], [6, 'Saturdays'],
+  [14, 'Odd dates'], [15, 'Even dates']];
+const MASK = 65536;
+const MASK_BITS = [['Sun', 0x4000], ['Mon', 0x2000], ['Tue', 0x1000], ['Wed', 0x800], ['Thu', 0x400], ['Fri', 0x200], ['Sat', 0x100]];
+const SUN_TIMES = [['SunSet', 'Sunset'], ['Dusk', 'Dusk'], ['SunRise', 'Sunrise'], ['Dawn', 'Dawn']];
+const STOP_NAMES = { 0: 'graceful stop', 1: 'hard stop', 2: 'graceful loop' };
+
+let schedule = [], playlists = [], editing = -1, dirty = false;
+let loadedAs = null;          // the schedule as FPP last had it; null until it has loaded, and nothing can be saved before that
+let staysOn = new Set();      // scheduled playlists that never switch the lights off
+let holiday = {};             // holiday names (set in FPP) on the entry being edited
+
+function dayText(d) {
+  d = Number(d);
+  if (d >= MASK) { const on = MASK_BITS.filter(([, b]) => d & b).map(([n]) => n); return on.length ? on.join(', ') : 'No days'; }
+  const f = DAY_CODES.find(([c]) => c === d); return f ? f[1] : `Day code ${d}`;
+}
+function normTime(t) { t = String(t || ''); if (t === '24:00:00') return '00:00:00'; if (t === '25:00:00') return 'SunRise'; if (t === '26:00:00') return 'SunSet'; return t; }
+function timeText(t, off) {
+  t = normTime(t);
+  const sun = SUN_TIMES.find(([v]) => v === t);
+  if (sun) { off = Number(off) || 0; return off ? `${sun[1]} ${off > 0 ? '+' : '−'}${Math.abs(off)} min` : sun[1]; }
+  const m = t.match(/^(\d{1,2}):(\d{2})/); if (!m) return t || '?';
+  const hh = Number(m[1]), ap = hh >= 12 && hh < 24 ? 'PM' : 'AM', h12 = ((hh + 11) % 12) + 1;
+  return `${h12}:${m[2]} ${ap}`;
+}
+function dateText(a, b) {
+  const yearly = [a, b].some(s => /^0000-/.test(s) || /^[A-Za-z]/.test(s || ''));   // FPP ignores both years if either has none
+  const f = s => { const m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})$/); if (!m) return s || '…';
+    return new Date(yearly ? 2024 : Number(m[1]), Number(m[2]) - 1, Number(m[3])).toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(yearly ? {} : { year: 'numeric' }) }); };
+  return `${f(a)} to ${f(b)}${yearly ? ', every year' : ''}`;
+}
+const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+const repeatText = r => (r = Number(r)) === 1 ? 'repeats' : r > 1 ? `starts again every ${r / 100} min` : 'plays once';
+const isPlaylistEntry = e => !e.command;
+
+function render() {
+  const box = document.getElementById('entries'); box.innerHTML = '';
+  if (!schedule.length) box.append(h('p', { class: 'empty', text: 'Nothing scheduled yet.' }));
+  schedule.forEach((e, i) => {
+    const what = isPlaylistEntry(e) ? (e.playlist || e.sequence || '(no playlist)') : `Command: ${e.command || e.type}`;
+    const missing = isPlaylistEntry(e) && !Number(e.sequence) && e.playlist && playlists.length && !playlists.includes(e.playlist);
+    const card = h('div', { class: 'card' + (e.enabled ? '' : ' disabled') },
+      h('div', { class: 'inline' },
+        h('h3', { text: what, style: 'margin:0' }),
+        h('button', { class: 'small', 'aria-label': 'Move up', disabled: i === 0, onclick: () => { [schedule[i - 1], schedule[i]] = [schedule[i], schedule[i - 1]]; markDirty(); render(); } }, '↑'),
+        h('button', { class: 'small', 'aria-label': 'Move down', disabled: i === schedule.length - 1, onclick: () => { [schedule[i + 1], schedule[i]] = [schedule[i], schedule[i + 1]]; markDirty(); render(); } }, '↓'),
+        isPlaylistEntry(e) ? h('button', { class: 'small', onclick: () => openEditor(i) }, 'Edit') : null),
+      h('div', { text: `${dayText(e.day)}, ${timeText(e.startTime, e.startTimeOffset)}${e.command && !Number(e.repeat) ? '' : ' to ' + (/^24:/.test(e.endTime) ? 'midnight' : timeText(e.endTime, e.endTimeOffset))}` }),
+      h('div', { class: 'muted', text: `${dateText(e.startDate, e.endDate)} · ${repeatText(e.repeat)} · ${STOP_NAMES[e.stopType] || 'stop type ' + e.stopType}${e.enabled ? '' : ' · turned off'}` }),
+      Number(e.enabled) && isDate(e.endDate) && !/^0000/.test(e.endDate) && isDate(e.startDate) && !/^0000/.test(e.startDate) && e.endDate < today() ? h('div', { class: 'hint', style: 'color:var(--gold)', text: 'The last day has passed, so this won’t run again.' }) : null,
+      isPlaylistEntry(e) && staysOn.has(e.playlist) ? h('div', { class: 'hint', style: 'color:var(--gold)' }, `${e.playlist} doesn’t switch the lights off when it ends. Unless something else does, they stay on after the end time. `,
+        h('button', { class: 'small', onclick: () => addLightsOff(e.playlist) }, 'Switch off at the end')) : null,
+      missing ? h('div', { class: 'hint', style: 'color:var(--red)', text: `There’s no playlist called “${e.playlist}” on FPP.` }) : null,
+      isPlaylistEntry(e) ? null : h('div', { class: 'hint', text: 'Command entries are shown but edited in FPP’s own scheduler.' }));
+    box.append(card);
+  });
+}
+const isDate = s => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
+// Adds "All lights off" to the end of a playlist's Lead out, on FPP.
+function addLightsOff(name) {
+  act(`${name} now switches the lights off when it ends`, async () => {
+    const p = await api(`/api/playlist/${enc(name)}`);
+    p.leadOut = [...(p.leadOut || []), ...offEntries()];
+    await api(`/api/playlist/${enc(name)}`, 'POST', p);
+    staysOn.delete(name);
+  }).then(render);
+}
+async function checkLightsOff() {
+  staysOn = new Set();
+  for (const name of new Set(schedule.filter(e => isPlaylistEntry(e) && playlists.includes(e.playlist)).map(e => e.playlist)))
+    try { if (leavesLightsOn(await api(`/api/playlist/${enc(name)}`))) staysOn.add(name); } catch (e) {}
+  render();
+}
+function markDirty() { dirty = true; document.getElementById('btnSave').textContent = 'Save schedule (unsaved changes)'; }
+
+/* ---------- Editor ---------- */
+const $ = id => document.getElementById(id);
+function fillSelect(sel, opts) { sel.innerHTML = ''; for (const [v, t] of opts) sel.append(h('option', { value: v, text: t })); }
+fillSelect($('edDays'), [...DAY_CODES.map(([c, t]) => [c, t]), [MASK, 'Pick days…']]);
+const kindOpts = [['time', 'At a time'], ...SUN_TIMES];
+fillSelect($('edStartKind'), kindOpts); fillSelect($('edEndKind'), kindOpts);
+for (const [n, b] of MASK_BITS) {
+  const cb = h('input', { type: 'checkbox', value: b });
+  $('edMask').append(h('label', {}, cb, n));
+}
+function syncKind(prefix) {
+  const sun = $(`ed${prefix}Kind`).value !== 'time';
+  $(`ed${prefix}Time`).hidden = sun; $(`ed${prefix}OffWrap`).hidden = !sun;
+}
+$('edStartKind').onchange = () => syncKind('Start'); $('edEndKind').onchange = () => syncKind('End');
+$('edDays').onchange = () => { $('edMask').hidden = Number($('edDays').value) !== MASK; };
+
+function setTime(prefix, t, off) {
+  t = normTime(t);
+  const sun = SUN_TIMES.find(([v]) => v === t);
+  $(`ed${prefix}Kind`).value = sun ? t : 'time';
+  $(`ed${prefix}Time`).value = sun ? '' : (String(t).slice(0, 5) || '');
+  $(`ed${prefix}Off`).value = Number(off) || 0;
+  syncKind(prefix);
+}
+function getTime(prefix) {
+  const k = $(`ed${prefix}Kind`).value;
+  if (k !== 'time') { const off = Number($(`ed${prefix}Off`).value) || 0; if (Math.abs(off) > 120) throw new Error('Keep the offset within 120 minutes'); return [k, off]; }
+  const v = $(`ed${prefix}Time`).value; if (!/^\d{2}:\d{2}$/.test(v)) throw new Error(`Set the ${prefix.toLowerCase()} time`);
+  if (prefix === 'End' && v === '00:00') return ['24:00:00', 0];   // how FPP writes midnight at the end of the day
+  const was = editing === -1 ? '' : String(schedule[editing][prefix === 'Start' ? 'startTime' : 'endTime'] || '');
+  return [was.slice(0, 5) === v ? was : v + ':00', 0];
+}
+function newEntry() {
+  return { enabled: 1, sequence: 0, playlist: playlists.includes(PLAYLIST) ? PLAYLIST : (playlists[0] || ''), day: 7,
+           startTime: 'SunSet', startTimeOffset: 0, endTime: '23:00:00', endTimeOffset: 0, repeat: 1,
+           startDate: '0000-12-01', startDateOffset: 0, endDate: '0000-01-06', endDateOffset: 0, stopType: 0 };
+}
+function setDate(prefix, v) {
+  const named = v && !isDate(v);
+  holiday[prefix] = named ? v : null;
+  $(`ed${prefix}Holiday`).hidden = !named; $(`ed${prefix}Holiday`).textContent = named ? v : '';
+  $(`ed${prefix}Date`).hidden = !!named;
+  $(`ed${prefix}Date`).value = named ? '' : String(v || '').replace(/^0000/, new Date().getFullYear());
+}
+function getDate(prefix) {
+  if (holiday[prefix]) return holiday[prefix];
+  const v = $(`ed${prefix}Date`).value; if (!isDate(v)) throw new Error(`Set the ${prefix === 'Start' ? 'first' : 'last'} day`);
+  return $('edYearly').checked ? '0000' + v.slice(4) : v;
+}
+function syncHoliday() {
+  const any = holiday.Start || holiday.End;
+  $('edYearlyWrap').hidden = !!any; $('edUseDates').hidden = !any;
+}
+$('edUseDates').onclick = () => { for (const p of ['Start', 'End']) if (holiday[p]) setDate(p, today()); syncHoliday(); };
+function openEditor(i) {
+  editing = i;
+  const e = i === -1 ? newEntry() : schedule[i];
+  $('edTitle').textContent = i === -1 ? 'New schedule entry' : 'Edit schedule entry';
+  const opts = playlists.slice(); if (e.playlist && !opts.includes(e.playlist)) opts.unshift(e.playlist);
+  fillSelect($('edPlaylist'), opts.map(p => [p, p])); $('edPlaylist').value = e.playlist || '';
+  const d = Number(e.day);
+  if (d >= MASK) { $('edDays').value = MASK; $('edMask').querySelectorAll('input').forEach(cb => cb.checked = !!(d & Number(cb.value))); }
+  else if (DAY_CODES.some(([c]) => c === d)) $('edDays').value = d;
+  else { fillSelect($('edDays'), [[d, `Day code ${d} (keep)`], ...DAY_CODES, [MASK, 'Pick days…']]); $('edDays').value = d; }
+  $('edMask').hidden = Number($('edDays').value) !== MASK;
+  setTime('Start', e.startTime, e.startTimeOffset); setTime('End', e.endTime, e.endTimeOffset);
+  setDate('Start', e.startDate); setDate('End', e.endDate); syncHoliday();
+  $('edYearly').checked = /^0000/.test(e.startDate || '') || /^0000/.test(e.endDate || '');
+  $('edRepeat').querySelector('[data-every]')?.remove();
+  if (Number(e.repeat) > 1) $('edRepeat').append(h('option', { value: e.repeat, 'data-every': true, text: `Start it again every ${Number(e.repeat) / 100} minutes` }));
+  $('edRepeat').value = String(Number(e.repeat) || 0);
+  $('edStop').value = String(e.stopType ?? 0);
+  $('edEnabled').checked = !!Number(e.enabled);
+  $('edDelete').hidden = i === -1;
+  $('editor').hidden = false; $('editor').scrollIntoView({ behavior: 'smooth' });
+}
+$('edCancel').onclick = () => { $('editor').hidden = true; };
+$('edDelete').onclick = () => { if (!confirm('Delete this schedule entry?')) return; schedule.splice(editing, 1); $('editor').hidden = true; markDirty(); render(); };
+$('edOk').onclick = () => {
+  try {
+    const base = editing === -1 ? newEntry() : { ...schedule[editing] };   // keeps any fields FPP added that this page doesn't show
+    if (!$('edPlaylist').value) throw new Error('Pick a playlist (create one on the Playlists page first)');
+    if (base.playlist !== $('edPlaylist').value) base.sequence = 0;
+    base.playlist = $('edPlaylist').value;
+    let d = Number($('edDays').value);
+    if (d === MASK) { $('edMask').querySelectorAll('input:checked').forEach(cb => d |= Number(cb.value)); if (d === MASK) throw new Error('Pick at least one day'); }
+    base.day = d;
+    [base.startTime, base.startTimeOffset] = getTime('Start');
+    [base.endTime, base.endTimeOffset] = getTime('End');
+    if (base.startTime === base.endTime && base.startTimeOffset === base.endTimeOffset) throw new Error('The start and end are the same, so it would never play');
+    base.startDate = getDate('Start'); base.endDate = getDate('End');
+    if (!holiday.Start) base.startDateOffset = 0;   // FPP uses these only with holidays
+    if (!holiday.End) base.endDateOffset = 0;
+    if (isDate(base.startDate) && isDate(base.endDate) && !/^0000/.test(base.startDate) && base.startDate > base.endDate) throw new Error('The last day is before the first day');
+    base.repeat = Number($('edRepeat').value);
+    base.stopType = Number($('edStop').value);
+    base.enabled = $('edEnabled').checked ? 1 : 0;
+    if (editing === -1) schedule.push(base); else schedule[editing] = base;
+    $('editor').hidden = true; markDirty(); render(); checkLightsOff();
+    toast('Entry updated. Press Save schedule to send it to FPP.');
+  } catch (err) { toast(err.message, true); }
+};
+$('btnAdd').onclick = () => { if (!playlists.length) { toast('Create a playlist first, on the Playlists page', true); return; } openEditor(-1); };
+
+$('btnSave').onclick = () => act('Schedule saved to FPP', async () => {
+  if (!$('editor').hidden) throw new Error('Press Done or Cancel on the open entry first');
+  if (!loadedAs) throw new Error('The schedule hasn’t loaded from FPP, so it can’t be saved. Reload the page.');
+  const now = await fetchSchedule();
+  if (!same(now, loadedAs)) throw new Error('The schedule was changed on FPP since you opened this page. Reload the page and make your change again.');
+  schedule = await api('/api/schedule', 'POST', schedule);
+  loadedAs = structuredClone(schedule);
+  dirty = false; $('btnSave').textContent = 'Save schedule'; render();
+  try { await api('/api/schedule/reload', 'POST'); }
+  catch (e) { throw new Error('Saved, but FPP didn’t pick it up yet. Restart FPPD on the FPP site to use it.'); }
+});
+window.addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+
+document.addEventListener('fppstatus', ev => {
+  const np = ev.detail.next_playlist || {};
+  $('nextText').textContent = np.playlist && np.start_time ? `Next: ${np.playlist}, ${np.start_time}` : '';
+});
+
+async function fetchSchedule() {
+  const raw = await api('/api/schedule');
+  if (!Array.isArray(raw)) throw new Error('FPP didn’t return its schedule');
+  return raw;
+}
+(async () => {
+  try {
+    [playlists, schedule] = [await api('/api/playlists'), await fetchSchedule()];
+    loadedAs = structuredClone(schedule);
+    render(); checkLightsOff();
+  } catch (e) {
+    $('entries').innerHTML = ''; $('entries').append(h('p', { class: 'empty', text: `Couldn’t load the schedule: ${e.message}. Reload the page to try again.` }));
+    $('btnAdd').hidden = $('btnSave').hidden = true;
+  }
+})();
+</script>
+</body>
+</html>

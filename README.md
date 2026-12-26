@@ -8,6 +8,8 @@ interface with big buttons.
 - **All off:** stops the playlist and switches off all seven overlay models.
 - **Scenes:** Candy cane, Red & green chase, Warm twinkle, Vintage bulbs (C9), Classic (red tops, green bottoms), Flipped.
 - **Color each strip:** tap strips on the window picture, then a color.
+- **Playlists page:** create (from a Christmas starter, a lights-off playlist, or empty), copy, edit, reorder, play and delete playlists. Any WLED effect can be added and its settings changed.
+- **Schedule page:** add, edit, reorder and turn off entries: days, sunset or clock times, dates (every year if you like). It warns when a scheduled playlist never switches the lights off, and can fix that.
 - **Status:** whether FPP is reachable, what is playing, and the next scheduled playlist.
 
 ## The setup it expects
@@ -44,15 +46,21 @@ All calls go to FPP's REST API:
 | What | Call |
 |---|---|
 | Status | `GET /api/fppd/status` |
-| Command list (effect and palette names, effect arguments) | `GET /api/commands` |
-| Run a command | `POST /api/command` with `{"command": "...", "args": [...]}` |
-| Model on/off | `PUT /api/overlays/model/<name>/state` with `{"State": 1}` or `0` |
-| Model color | `PUT /api/overlays/model/<name>/fill` with `{"RGB": [r, g, b]}` |
+| Effects and their settings | `GET /api/overlays/effects/` and `GET /api/overlays/effects/<name>` |
+| Run a command (effects, colors, off, play, stop) | `POST /api/command` with `{"command": "...", "args": [...]}` |
+| Playlists | `GET /api/playlists`, `GET`/`POST`/`DELETE /api/playlist/<name>` |
+| Schedule | `GET`/`POST /api/schedule`, then `POST /api/schedule/reload` |
 
-Effect names and arguments differ between FPP versions, so the page reads them from
-`/api/commands` and fills Speed, Intensity, Palette and Color 1-3 by name. Anything
-else is left at FPP's default. **Settings and diagnostics → Check effects and
-palettes** shows what was found.
+FPP keeps all the data, so its own site always shows the same playlists and schedule.
+Both pages re-read FPP just before saving and refuse to overwrite a change made
+somewhere else in the meantime.
+
+**All off** runs FPP's "Stop Effects" on all seven models, which blanks them and then
+disables them. **Settings and diagnostics → Check effects and palettes** lists missing
+models and the exact settings each scene will send.
+
+Checked against FPP 10.6's source code and its own playlist and schedule code, not yet
+on the real Pi.
 
 ## Next steps
 

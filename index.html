@@ -5,31 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#14181f">
 <title>Window Lights</title>
+<link rel="stylesheet" href="common.css">
 <style>
-  :root {
-    --bg: #14181f; --panel: #1d232c; --line: #2c3440; --ink: #eef1f5; --quiet: #9aa4b2;
-    --red: #e0453a; --green: #2fa660; --gold: #e8b64c; --radius: 14px;
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--ink);
-         font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-  main { max-width: 560px; margin: 0 auto; padding: 16px 16px 48px; }
-  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
-  h1 { font-size: 22px; margin: 0; font-weight: 650; }
-  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--quiet);
-       margin: 24px 0 10px; font-weight: 600; }
-  .status { font-size: 13px; color: var(--quiet); text-align: right; }
-  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #666; margin-right: 6px; vertical-align: 1px; }
-  .dot.ok { background: var(--green); } .dot.bad { background: var(--red); }
-  .row { display: flex; gap: 10px; }
-  button { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line);
-           border-radius: var(--radius); padding: 14px 12px; cursor: pointer; touch-action: manipulation; }
-  button:active { transform: scale(.98); }
-  button:disabled { opacity: .5; cursor: default; }
-  .big { flex: 1; font-size: 18px; font-weight: 600; padding: 18px 12px; }
-  .on { background: #1f3b2b; border-color: var(--green); }
-  .off { background: #3a2220; border-color: var(--red); }
-  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .scene { text-align: left; padding: 14px; min-height: 76px; }
   .scene b { display: block; font-size: 16px; }
   .scene span { font-size: 13px; color: var(--quiet); }
@@ -44,25 +21,10 @@
   .chip { padding: 8px 12px; border-radius: 999px; font-size: 14px; }
   .swatches { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; margin-top: 12px; }
   .sw { aspect-ratio: 1; border-radius: 50%; padding: 0; border: 2px solid var(--line); }
-  .hint { font-size: 13px; color: var(--quiet); margin: 8px 0 0; }
-  .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: 16px; max-width: 520px; width: calc(100% - 32px); z-index: 5; padding: 10px 14px; border-radius: 10px;
-           background: #2a313c; font-size: 14px; display: none; }
-  .toast.show { display: block; } .toast.err { background: #4a2523; }
-  details { margin-top: 24px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px; }
-  summary { cursor: pointer; color: var(--quiet); font-size: 14px; }
-  label { display: block; font-size: 14px; color: var(--quiet); margin: 10px 0 4px; }
-  input[type=text] { width: 100%; font: inherit; color: var(--ink); background: var(--bg);
-                     border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
-  pre { font-size: 12px; white-space: pre-wrap; word-break: break-word; color: var(--quiet); max-height: 260px; overflow: auto; }
 </style>
 </head>
 <body>
 <main>
-  <header>
-    <h1>Window Lights</h1>
-    <div class="status" id="status"><span class="dot" id="dot"></span><span id="statusText">Connecting…</span></div>
-  </header>
-
   <div class="row">
     <button class="big on" id="btnShow">Christmas show</button>
     <button class="big off" id="btnOff">All off</button>
@@ -75,7 +37,6 @@
   <h2>Color each strip</h2>
   <div class="house">
     <svg viewBox="0 0 384 170" role="img" aria-label="Three windows seen from inside; tap a strip to select it">
-      <!-- Facing the windows from inside: window 3 far left, window 1 far right, nearest the control box -->
       <g id="windows"></g>
     </svg>
     <div class="chips">
@@ -87,152 +48,11 @@
     <div class="swatches" id="swatches"></div>
     <p class="hint" id="selText">Tap a strip, then a color.</p>
   </div>
-
-  <details>
-    <summary>Settings and diagnostics</summary>
-    <label for="host">FPP address (leave blank when this page is served by the Pi or by serve.py)</label>
-    <input type="text" id="host" placeholder="e.g. 192.168.1.50 or fpp.local" autocomplete="off">
-    <div class="row" style="margin-top:10px">
-      <button id="btnSaveHost">Save address</button>
-      <button id="btnCheck">Check effects and palettes</button>
-    </div>
-    <pre id="log"></pre>
-  </details>
-
-  <div class="toast" id="toast"></div>
 </main>
 
+<script src="fpp.js"></script>
 <script>
-/* ---------- Your setup ---------- */
-const PLAYLIST = 'Christmas';
-// Chain order: W1 top (far right) -> W2 -> W3 top, drop, W3 -> W2 -> W1 bottom. 19 LEDs each, 114 total.
-const STRIPS = [
-  { id: 'W3-Top',    win: 3, pos: 'top' },    { id: 'W2-Top',    win: 2, pos: 'top' },    { id: 'W1-Top',    win: 1, pos: 'top' },
-  { id: 'W3-Bottom', win: 3, pos: 'bottom' }, { id: 'W2-Bottom', win: 2, pos: 'bottom' }, { id: 'W1-Bottom', win: 1, pos: 'bottom' },
-];
-const ALL = 'All-Windows';
-const MODELS = [ALL, ...STRIPS.map(s => s.id)];
-
-// Effect scenes run on All-Windows. Each lists fallbacks in case a name differs on your FPP version.
-const SCENES = [
-  { name: 'Candy cane', note: 'Red and white blocks drifting', bar: 'repeating-linear-gradient(90deg,#e0453a 0 12px,#fff 12px 24px)',
-    effect: ['Railway', 'Theater', 'Running'], speed: 100, intensity: 128, colors: ['#FF0000', '#FFFFFF', '#000000'], palette: ['Colors 1&2', 'Color 1'] },
-  { name: 'Red & green chase', note: 'Lit LEDs running along', bar: 'repeating-linear-gradient(90deg,#e0453a 0 8px,#2fa660 8px 24px)',
-    effect: ['Theater', 'Running', 'Chase 2'], speed: 80, intensity: 60, colors: ['#FF0000', '#00FF00', '#000000'], palette: ['Colors 1&2', 'Color 1'] },
-  { name: 'Warm twinkle', note: 'Soft white sparkle', bar: 'linear-gradient(90deg,#3a2a14,#ffb060,#3a2a14,#ffd9a0,#3a2a14)',
-    effect: ['Twinkle', 'Twinklefox', 'Sparkle'], speed: 80, intensity: 150, colors: ['#FFB060', '#000000', '#000000'], palette: ['Color 1'] },
-  { name: 'Vintage bulbs', note: 'Old-fashioned C9 colors', bar: 'linear-gradient(90deg,#e0453a,#f08a24,#2fa660,#2f6fd6,#e0453a)',
-    effect: ['Twinklefox', 'Twinkle'], speed: 60, intensity: 180, colors: ['#FF0000', '#000000', '#000000'], palette: ['C9', 'C9 New', 'C9 2', 'Jul'] },
-  { name: 'Classic', note: 'Red tops, green bottoms', bar: 'linear-gradient(180deg,#e0453a 0 50%,#2fa660 50%)',
-    fills: { top: '#FF0000', bottom: '#00FF00' } },
-  { name: 'Flipped', note: 'Green tops, red bottoms', bar: 'linear-gradient(180deg,#2fa660 0 50%,#e0453a 50%)',
-    fills: { top: '#00FF00', bottom: '#FF0000' } },
-];
-
-const SWATCHES = [
-  ['Red', '#FF0000'], ['Green', '#00FF00'], ['White', '#FFFFFF'], ['Warm white', '#FFB060'],
-  ['Gold', '#FFA000'], ['Blue', '#0040FF'], ['Off', '#000000'],
-];
-
-/* ---------- FPP connection ---------- */
-const store = {
-  get(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } },
-  set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
-};
-let host = store.get('fppHost');
-const base = () => !host ? '' : (/^https?:\/\//.test(host) ? host.replace(/\/$/, '') : 'http://' + host);
-
-const logEl = document.getElementById('log');
-function log(line) {
-  const t = new Date().toLocaleTimeString();
-  logEl.textContent = `[${t}] ${line}\n` + logEl.textContent.slice(0, 6000);
-}
-
-async function api(path, method = 'GET', body) {
-  const opts = { method, headers: {} };
-  if (body !== undefined) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
-  const r = await fetch(base() + path, opts);
-  const text = await r.text();
-  log(`${method} ${path} -> ${r.status} ${text.slice(0, 160)}`);
-  if (!r.ok) throw new Error(`${method} ${path} failed (${r.status})`);
-  try { return JSON.parse(text); } catch (e) { return text; }
-}
-const command = (name, args) => api('/api/command', 'POST', { command: name, args: args.map(String) });
-
-const setState = (model, on) => api(`/api/overlays/model/${encodeURIComponent(model)}/state`, 'PUT', { State: on ? 1 : 0 });
-const fill = async (model, hex) => {
-  await setState(model, true);
-  return api(`/api/overlays/model/${encodeURIComponent(model)}/fill`, 'PUT', { RGB: hexToRgb(hex) });
-};
-function hexToRgb(hex) { const n = parseInt(hex.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; }
-
-/* ---------- Effect argument discovery ----------
-   FPP describes each command and its arguments at /api/commands. For "Overlay Model Effect",
-   each effect has its own list of arguments (speed, palette, colors...). We fill those by name
-   and leave anything we don't recognise at FPP's default. */
-let commandList = null;
-async function loadCommands() {
-  if (commandList) return commandList;
-  try { commandList = await api('/api/commands'); } catch (e) { commandList = []; }
-  return commandList;
-}
-function effectCommand() {
-  return (commandList || []).find(c => c && c.name === 'Overlay Model Effect') || null;
-}
-function effectArg() {
-  const c = effectCommand();
-  return c && (c.args || []).find(a => /effect/i.test(a.name || '') && (a.contents || a.children));
-}
-function effectNames() {
-  const a = effectArg(); if (!a) return [];
-  if (Array.isArray(a.contents)) return a.contents;
-  if (a.contents && typeof a.contents === 'object') return Object.keys(a.contents);
-  return a.children ? Object.keys(a.children) : [];
-}
-function childArgs(effect) {
-  const a = effectArg();
-  return (a && a.children && a.children[effect]) || null;
-}
-function pickName(wanted, available) {
-  if (!available.length) return wanted[0];
-  const low = available.map(x => String(x).toLowerCase());
-  for (const w of wanted) { const i = low.indexOf(w.toLowerCase()); if (i >= 0) return available[i]; }
-  return null;
-}
-function optionsOf(def) {
-  if (Array.isArray(def.contents)) return def.contents;
-  if (def.contents && typeof def.contents === 'object') return Object.keys(def.contents);
-  return [];
-}
-function argValue(def, scene, effect) {
-  const key = String(def.name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-  if (/^speed/.test(key)) return scene.speed;
-  if (/^intensity/.test(key)) return scene.intensity;
-  if (/^palette/.test(key)) return pickName(scene.palette, optionsOf(def)) ?? def.default ?? '';
-  const m = key.match(/^colou?r([123])$/);
-  if (m) return scene.colors[Number(m[1]) - 1] || '#000000';
-  return def.default ?? '';
-}
-
-/* ---------- Actions ---------- */
-// Stops a running effect on a model, but only if this FPP lists a "Stop Effects" option.
-async function stopEffect(model) {
-  await loadCommands();
-  const stop = effectNames().find(n => /^stop/i.test(String(n)));
-  if (stop) { try { await command('Overlay Model Effect', [model, 'Disabled', stop]); } catch (e) {} }
-}
-async function allModelsOff() {
-  for (const m of MODELS) {
-    await stopEffect(m);
-    try { await setState(m, false); } catch (e) {}
-  }
-}
-
-async function stopPlaylist() {
-  try { await command('Stop Now', []); } catch (e) {
-    try { await api('/api/playlists/stop'); } catch (e2) {}
-  }
-}
+frame('index.html', 'Window Lights');
 
 async function runScene(scene) {
   await stopPlaylist();
@@ -242,60 +62,22 @@ async function runScene(scene) {
     for (const s of STRIPS) { await fill(s.id, scene.fills[s.pos]); paint(s.id, scene.fills[s.pos]); }
     return;
   }
-  await loadCommands();
-  const effect = pickName(scene.effect, effectNames());
-  if (!effect) throw new Error(`None of these effects exist on your FPP: ${scene.effect.join(', ')}`);
-  const defs = childArgs(effect);
-  const extra = defs ? defs.map(d => argValue(d, scene, effect)) : [];
-  await command('Overlay Model Effect', [ALL, 'Enabled', effect, ...extra]);
-  if (effect !== scene.effect[0]) return `${scene.name} on, using “${effect}” (closest match on your FPP)`;
+  const { effect, args } = await sceneEffectArgs(scene);
+  await command('Overlay Model Effect', args);
+  if (plain(effect) !== plain(scene.effect[0])) return `${scene.name} on, using “${effect}” (closest match on your FPP)`;
 }
 
-async function startShow() {
-  await allModelsOff();
-  resetPaint();
-  try { await command('Start Playlist', [PLAYLIST, 'true', 'false']); }
-  catch (e) { await api(`/api/playlist/${encodeURIComponent(PLAYLIST)}/start`); }
-}
-
-async function everythingOff() {
-  await stopPlaylist();
-  await allModelsOff();
-  resetPaint();
-}
-
-/* ---------- UI ---------- */
-const toastEl = document.getElementById('toast');
-let toastTimer;
-function toast(msg, err) {
-  toastEl.textContent = msg; toastEl.className = 'toast show' + (err ? ' err' : '');
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => toastEl.className = 'toast', err ? 6000 : 2500);
-}
-let busy = false;
-async function act(label, fn, btn) {
-  if (busy) return; busy = true;
-  document.querySelectorAll('button').forEach(b => b.disabled = true);
-  try { const msg = await fn(); toast(typeof msg === 'string' ? msg : label); if (btn) markActive(btn); }
-  catch (e) { toast(e.message || String(e), true); log('ERROR ' + (e.message || e)); }
-  finally { busy = false; document.querySelectorAll('button').forEach(b => b.disabled = false); refreshStatus(); }
-}
-function markActive(btn) {
-  document.querySelectorAll('.scene').forEach(b => b.classList.toggle('active', b === btn));
-}
+function markActive(btn) { document.querySelectorAll('.scene').forEach(b => b.classList.toggle('active', b === btn)); }
 
 const scenesEl = document.getElementById('scenes');
 for (const s of SCENES) {
-  const b = document.createElement('button');
-  b.className = 'scene';
-  b.innerHTML = `<b></b><span></span><i class="bar"></i>`;
-  b.querySelector('b').textContent = s.name;
-  b.querySelector('span').textContent = s.note;
+  const b = h('button', { class: 'scene' }, h('b', { text: s.name }), h('span', { text: s.note }), h('i', { class: 'bar' }));
   b.querySelector('.bar').style.background = s.bar;
-  b.onclick = () => act(`${s.name} on`, () => runScene(s), b);
+  b.onclick = async () => { if (await act(`${s.name} on`, () => runScene(s))) markActive(b); };
   scenesEl.appendChild(b);
 }
-document.getElementById('btnShow').onclick = () => act('Christmas show started', startShow);
-document.getElementById('btnOff').onclick = () => act('All lights off', async () => { await everythingOff(); markActive(null); });
+document.getElementById('btnShow').onclick = () => act(`${PLAYLIST} show started`, async () => { await startPlaylist(PLAYLIST); resetPaint(); markActive(null); });
+document.getElementById('btnOff').onclick = () => act('All lights off', async () => { await stopPlaylist(); await allModelsOff(); resetPaint(); markActive(null); });
 
 /* Windows picture: window 3 on the left, window 1 on the right (as seen from inside). */
 const svgNS = 'http://www.w3.org/2000/svg';
@@ -313,8 +95,7 @@ for (const w of [3, 2, 1]) {
   const x = winX[w];
   el('rect', { x, y: 22, width: 90, height: 118, rx: 4, fill: '#232a35', stroke: '#3a4352' }, winEl);
   el('line', { x1: x + 45, y1: 22, x2: x + 45, y2: 140, stroke: '#3a4352' }, winEl);
-  const t = el('text', { x: x + 45, y: 162, 'text-anchor': 'middle', fill: '#9aa4b2', 'font-size': 12 }, winEl);
-  t.textContent = `Window ${w}`;
+  el('text', { x: x + 45, y: 162, 'text-anchor': 'middle', fill: '#9aa4b2', 'font-size': 12 }, winEl).textContent = `Window ${w}`;
 }
 for (const s of STRIPS) {
   const x = winX[s.win], y = s.pos === 'top' ? 14 : 136;
@@ -324,8 +105,7 @@ for (const s of STRIPS) {
   g.addEventListener('click', () => { selected.has(s.id) ? selected.delete(s.id) : selected.add(s.id); drawSel(); });
   stripEls[s.id] = g;
 }
-const el2 = el('text', { x: 348, y: 85, fill: '#9aa4b2', 'font-size': 11 }, winEl);
-el2.textContent = '→ box';
+el('text', { x: 348, y: 85, fill: '#9aa4b2', 'font-size': 11 }, winEl).textContent = '→ box';
 function drawSel() {
   for (const id in stripEls) stripEls[id].classList.toggle('sel', selected.has(id));
   const n = selected.size;
@@ -340,8 +120,7 @@ document.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => {
 });
 const swEl = document.getElementById('swatches');
 for (const [name, hex] of SWATCHES) {
-  const b = document.createElement('button');
-  b.className = 'sw'; b.title = name; b.setAttribute('aria-label', name);
+  const b = h('button', { class: 'sw', title: name, 'aria-label': name });
   b.style.background = hex === '#000000' ? 'repeating-linear-gradient(45deg,#333 0 4px,#222 4px 8px)' : hex;
   b.onclick = () => {
     if (!selected.size) { toast('Tap a strip first', true); return; }
@@ -349,10 +128,9 @@ for (const [name, hex] of SWATCHES) {
     act(`${name} on ${ids.length} strip${ids.length > 1 ? 's' : ''}`, async () => {
       // Effects and the show would sit underneath; stop them so the colors show.
       await stopPlaylist();
-      await stopEffect(ALL);
-      try { await setState(ALL, false); } catch (e) {}
+      await modelsOff([ALL]);
       for (const id of ids) {
-        if (hex === '#000000') await setState(id, false); else await fill(id, hex);
+        if (hex === '#000000') await modelsOff([id]); else await fill(id, hex);
         paint(id, hex);
       }
       markActive(null);
@@ -361,43 +139,10 @@ for (const [name, hex] of SWATCHES) {
   swEl.appendChild(b);
 }
 
-/* Status */
-const dot = document.getElementById('dot'), statusText = document.getElementById('statusText'), nextText = document.getElementById('nextText');
-async function refreshStatus() {
-  try {
-    const r = await fetch(base() + '/api/fppd/status');
-    if (!r.ok) throw new Error(r.status);
-    const s = await r.json();
-    dot.className = 'dot ok';
-    const name = (s.current_playlist && s.current_playlist.playlist) || '';
-    const playing = (s.status_name || '').toLowerCase() === 'playing';
-    statusText.textContent = playing && name ? `Playing ${name}` : (s.status_name ? cap(s.status_name) : 'Connected');
-    const np = s.next_playlist || {};
-    nextText.textContent = np.playlist && np.start_time ? `Next scheduled: ${np.playlist}, ${np.start_time}` : '';
-  } catch (e) {
-    dot.className = 'dot bad';
-    statusText.textContent = 'Can’t reach FPP';
-  }
-}
-const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
-
-/* Settings */
-const hostEl = document.getElementById('host');
-hostEl.value = host;
-document.getElementById('btnSaveHost').onclick = () => { host = hostEl.value.trim(); store.set('fppHost', host); commandList = null; toast('Address saved'); refreshStatus(); };
-document.getElementById('btnCheck').onclick = () => act('Checked, see the log below', async () => {
-  commandList = null; await loadCommands();
-  const names = effectNames();
-  const out = { effectsFound: names.length, effects: names };
-  for (const s of SCENES.filter(s => s.effect)) {
-    const e = pickName(s.effect, names);
-    out[s.name] = e ? { effect: e, args: childArgs(e) } : 'no matching effect';
-  }
-  log(JSON.stringify(out, null, 1));
+document.addEventListener('fppstatus', e => {
+  const np = e.detail.next_playlist || {};
+  document.getElementById('nextText').textContent = np.playlist && np.start_time ? `Next scheduled: ${np.playlist}, ${np.start_time}` : '';
 });
-
-refreshStatus();
-setInterval(refreshStatus, 5000);
 </script>
 </body>
 </html>

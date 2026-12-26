@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14181f">
+<title>Playlists · Window Lights</title>
+<link rel="stylesheet" href="common.css">
+</head>
+<body>
+<main>
+  <section id="listView">
+    <div class="card">
+      <h3>New playlist</h3>
+      <label for="newName">Name</label>
+      <input type="text" id="newName" placeholder="e.g. Christmas Eve" autocomplete="off">
+      <label for="newTemplate">Start from</label>
+      <select id="newTemplate">
+        <option value="starter">Christmas starter: four effects, red and green colors, lights off at the end</option>
+        <option value="off">Lights off: switches everything off (for a scheduled off time)</option>
+        <option value="empty">Empty</option>
+      </select>
+      <div class="row" style="margin-top:12px"><button class="primary" id="btnCreate">Create and edit</button></div>
+    </div>
+    <h2>Your playlists</h2>
+    <div id="playlists"><p class="empty">Loading…</p></div>
+  </section>
+
+  <section id="editView" hidden>
+    <div class="row" style="align-items:center">
+      <button class="small" id="btnBack">← All playlists</button>
+      <span></span>
+    </div>
+    <h2 id="editTitle"></h2>
+    <label for="desc">Description (optional)</label>
+    <input type="text" id="desc" autocomplete="off">
+    <p class="hint">FPP plays <b>Lead in</b> once, then repeats <b>Main</b> while the playlist runs, then plays <b>Lead out</b> once when it stops.
+      Use <b>Wait</b> steps to set how long each effect stays on.</p>
+    <div id="sections"></div>
+    <div class="row" style="margin-top:16px">
+      <button class="primary" id="btnSave">Save</button>
+      <button id="btnPlay">Save and play</button>
+      <button class="danger" id="btnDelete">Delete</button>
+    </div>
+  </section>
+</main>
+
+<script src="fpp.js"></script>
+<script>
+frame('playlists.html', 'Playlists');
+
+const SECTIONS = [['leadIn', 'Lead in', 'Plays once at the start'], ['mainPlaylist', 'Main', 'Repeats while the playlist runs'], ['leadOut', 'Lead out', 'Plays once when it stops']];
+const STRIP_IDS = STRIPS.map(s => s.id);
+let current = null, currentName = '', isNew = false, dirty = false, loadedAs = null, openStep = null, savedNames = [];
+
+/* ---------- Building FPP playlist entries ---------- */
+const waitEntry = secs => ({ type: 'pause', enabled: 1, playOnce: 0, duration: Number(secs) || 0 });
+// A look drawn on single strips and one drawn on All-Windows would cover each other, so each step
+// first switches the other kind off. That makes every step safe to move, and safe to loop back to.
+const effectEntries = args => [...offEntries(STRIP_IDS), cmdEntry('Overlay Model Effect', args)];
+async function sceneEntries(scene) {
+  if (!scene.fills) return effectEntries((await sceneEffectArgs(scene)).args);
+  return [...offEntries([ALL]), ...['top', 'bottom'].map(pos =>
+    cmdEntry('Overlay Model Fill', fillArgs(STRIPS.filter(s => s.pos === pos).map(s => s.id), scene.fills[pos])))];
+}
+async function template(kind) {
+  const p = { name: '', desc: '', version: 3, repeat: 0, loopCount: 0, leadIn: [], mainPlaylist: [], leadOut: [] };
+  if (kind === 'off') { p.desc = 'Switches all window lights off'; p.mainPlaylist = offEntries(); return p; }
+  if (kind === 'starter') {
+    const S = k => SCENES.find(s => s.key === k);
+    p.desc = 'Christmas effects, built by the Window Lights page';
+    p.leadIn = offEntries();
+    p.mainPlaylist = [
+      ...await sceneEntries(S('candy')), waitEntry(60),
+      ...await sceneEntries(S('chase')), waitEntry(60),
+      ...await sceneEntries(S('warm')), waitEntry(90),
+      ...await sceneEntries(S('classic')), waitEntry(30),
+      ...await sceneEntries(S('flipped')), waitEntry(30),
+      ...await sceneEntries(S('c9')), waitEntry(90),
+    ];
+    p.leadOut = offEntries();
+  }
+  return p;
+}
+
+/* ---------- Describing entries in plain words ---------- */
+const colorDot = hex => { const d = h('span', { class: 'swatch-dot' }); d.style.background = hex; return d; };
+const sceneByEffect = a => SCENES.find(s => s.effect && plain(s.effect[0]) === plain(a[2]) && a.slice(3).some(v => s.palette.some(p => plain(p) === plain(v))));
+function describeGroup(entries) {
+  const e = entries[0], a = e.args || [];
+  if (e.type === 'pause') return { title: 'Wait', wait: true };
+  if (isOff(e)) {
+    const names = entries.flatMap(modelsOf);
+    return coversAll(names) ? { title: 'All lights off', sub: 'all 7 models' } : { title: `Turn off ${names.length === 1 ? names[0] : names.length + ' models'}`, sub: names.join(', ') };
+  }
+  if (isFill(e)) {
+    const parts = entries.flatMap(x => modelsOf(x).map(m => [m, '#' + String((x.args || []).slice(1).reverse().find(v => /^#?[0-9a-f]{6}$/i.test(String(v))) || '000000').replace('#', '')]));
+    const subEl = h('span', {}, ...parts.map(([m, c]) => h('span', { style: 'margin-right:8px;white-space:nowrap' }, colorDot(c), m)));
+    const sc = SCENES.find(s => s.fills && parts.length === 6 && parts.every(([m, c]) => { const st = STRIPS.find(x => x.id === m); return st && s.fills[st.pos].toLowerCase() === c.toLowerCase(); }));
+    return { title: sc ? `Colors: ${sc.name}` : 'Solid colors', subEl };
+  }
+  if (isEffect(e)) {
+    const sc = sceneByEffect(a), name = String(a[2] || '?').replace(/^WLED - /, '');
+    const words = a.slice(3).filter(v => v !== '' && !/^\d+(\.\d+)?$/.test(String(v)) && !/^(horizontal|vertical)/i.test(String(v)));
+    const subEl = h('span', {}, `${sc ? name + ' ' : ''}on ${a[0] || '?'} `, ...words.map(v => /^#[0-9a-f]{6}$/i.test(v) ? colorDot(v) : h('span', { text: String(v).replace(/^\* /, '') + ' ' })));
+    return { title: `Effect: ${sc ? sc.name : name}`, subEl, editable: true };
+  }
+  if (e.type === 'command') return { title: e.command, sub: a.join(', ') };
+  if (e.sequenceName || e.mediaName) return { title: `Sequence ${e.sequenceName || ''} ${e.mediaName || ''}`.trim(), sub: e.type };
+  if (e.type === 'playlist') return { title: `Playlist: ${e.name}`, sub: 'Plays another playlist here' };
+  return { title: `Other step (${e.type || 'unknown'})`, sub: 'Kept as is; edit it in FPP if needed' };
+}
+// Entries that belong together show as one row and move together: a "switch the other kind off"
+// with the look it prepares for, and runs of colors or of single "off" commands.
+function groups(list) {
+  const out = [];
+  let prep = [];
+  list.forEach((e, i) => {
+    const next = list[i + 1], last = out[out.length - 1];
+    if (isStop(e) && !coversAll(modelsOf(e)) && next && (isEffect(next) || isFill(next))) { prep.push(i); return; }
+    const kind = isFill(e) ? 'fill' : isDisable(e) ? 'off' : null;
+    if (kind && !prep.length && last && last.kind === kind) { last.idx.push(i); last.show.push(i); }
+    else out.push({ kind, idx: [...prep, i], show: [i] });
+    prep = [];
+  });
+  return out;
+}
+
+/* ---------- Editor ---------- */
+function markDirty() { dirty = true; document.getElementById('btnSave').textContent = 'Save changes'; }
+function renderEditor() {
+  document.getElementById('editTitle').textContent = currentName + (isNew ? ' (not saved yet)' : '');
+  document.getElementById('desc').value = current.desc || '';
+  const wrap = document.getElementById('sections'); wrap.innerHTML = '';
+  for (const [key, label, note] of SECTIONS) {
+    const list = current[key] = current[key] || [];
+    const card = h('div', { class: 'card' }, h('h3', { text: label }), h('p', { class: 'muted', style: 'margin:0 0 6px', text: note }));
+    const gs = groups(list);
+    if (!gs.length) card.append(h('p', { class: 'muted', text: 'No steps.' }));
+    gs.forEach((g, gi) => {
+      const entries = g.show.map(i => list[i]);
+      const d = describeGroup(entries);
+      const what = h('div', { class: 'what' }, h('div', { text: d.title + (entries.every(x => x.enabled === 0 || x.enabled === false) ? ' (switched off in FPP)' : '') }), d.subEl ? h('small', {}, d.subEl) : (d.sub && !d.wait ? h('small', { text: d.sub }) : null));
+      const row = h('div', { class: 'step' }, h('span', { class: 'num', text: gi + 1 }), what);
+      if (d.wait) {
+        const inp = h('input', { type: 'number', min: 1, step: 1, value: entries[0].duration, 'aria-label': 'Seconds' });
+        inp.oninput = () => { entries[0].duration = Math.max(0, Number(inp.value) || 0); markDirty(); };
+        row.append(inp, h('span', { class: 'muted', text: 's' }));
+      }
+      if (d.editable) row.append(h('button', { class: 'small', 'aria-expanded': String(openStep === entries[0]), onclick: () => { openStep = openStep === entries[0] ? null : entries[0]; renderEditor(); } }, openStep === entries[0] ? 'Done' : 'Edit'));
+      const move = dir => { const a = gs[gi], b = gs[gi + dir]; if (!b) return;
+        const first = dir < 0 ? b : a, second = dir < 0 ? a : b;
+        const start = first.idx[0], chunk1 = list.slice(start, start + first.idx.length), chunk2 = list.slice(second.idx[0], second.idx[0] + second.idx.length);
+        list.splice(start, chunk1.length + chunk2.length, ...chunk2, ...chunk1); markDirty(); renderEditor(); };
+      row.append(
+        h('button', { class: 'small', 'aria-label': 'Move up', onclick: () => move(-1), disabled: gi === 0 }, '↑'),
+        h('button', { class: 'small', 'aria-label': 'Move down', onclick: () => move(1), disabled: gi === gs.length - 1 }, '↓'),
+        h('button', { class: 'small', 'aria-label': 'Remove', onclick: () => { list.splice(g.idx[0], g.idx.length); markDirty(); renderEditor(); } }, '✕'));
+      card.append(row);
+      if (d.editable && openStep === entries[0]) card.append(settingsPanel(entries[0]));
+    });
+    // Add a step
+    const sel = h('select', { 'aria-label': `Add a step to ${label}` },
+      h('option', { value: '' , text: '+ Add a step…' }),
+      ...SCENES.map(s => h('option', { value: 'scene:' + s.key, text: (s.fills ? 'Colors: ' : 'Effect: ') + s.name })),
+      h('option', { value: 'other', text: 'Another effect…' }),
+      h('option', { value: 'wait', text: 'Wait (seconds)' }),
+      h('option', { value: 'off', text: 'All lights off' }));
+    const secs = h('input', { type: 'number', min: 1, value: 60, 'aria-label': 'Seconds', style: 'max-width:90px', hidden: true });
+    const more = h('select', { 'aria-label': 'Effect', hidden: true });
+    sel.onchange = async () => {
+      secs.hidden = sel.value !== 'wait'; more.hidden = sel.value !== 'other';
+      if (sel.value === 'other' && !more.options.length) try { more.append(...effectChoices(await loadEffects())); } catch (e) { toast(e.message, true); }
+    };
+    const add = h('button', { class: 'small primary', text: 'Add' });
+    add.onclick = () => act('Step added', async () => {
+      const v = sel.value; if (!v) throw new Error('Pick a step to add first');
+      let items = [];
+      if (v === 'wait') items = [waitEntry(secs.value)];
+      else if (v === 'off') items = offEntries();
+      else if (v === 'other') {
+        const name = more.value; if (!name) throw new Error('Pick an effect first');
+        const defs = await effectArgs(name);
+        items = effectEntries([ALL, 'Enabled', name, ...defs.map(d => String(d.default ?? (Array.isArray(d.contents) ? d.contents[0] : '')))]);
+        openStep = items[items.length - 1];
+      }
+      else items = await sceneEntries(SCENES.find(s => 'scene:' + s.key === v));
+      list.push(...items); markDirty(); renderEditor();
+    });
+    card.append(h('div', { class: 'inline', style: 'margin-top:10px;flex-wrap:wrap' }, sel, more, secs, add));
+    if (key === 'leadOut' && !list.some(isOff)) {
+      card.append(h('p', { class: 'hint' }, 'Tip: add “All lights off” here so the lights switch off when the schedule stops this playlist.'));
+    }
+    wrap.append(card);
+  }
+}
+const effectChoices = names => names.filter(n => /^WLED - /.test(n)).sort((a, b) => a.localeCompare(b)).map(n => h('option', { value: n, text: n.replace('WLED - ', '') }));
+// One input per setting, in the order FPP lists them for this effect.
+function settingsPanel(entry) {
+  const box = h('div', { class: 'card', style: 'background:var(--panel2);margin:6px 0' }, h('p', { class: 'muted', style: 'margin:0', text: 'Loading settings…' }));
+  effectArgs(entry.args[2]).then(defs => {
+    box.innerHTML = '';
+    defs.forEach((d, i) => {
+      const at = i + 3, id = `set${at}`, now = entry.args[at] ?? d.default ?? '';
+      const set = v => { while (entry.args.length < at) entry.args.push(String(defs[entry.args.length - 3].default ?? '')); entry.args[at] = String(v); markDirty(); };
+      let inp;
+      if (Array.isArray(d.contents)) {
+        inp = h('select', { id }, ...d.contents.map(c => h('option', { value: c, text: c.replace(/^\* /, '') })));
+        if (!d.contents.includes(now)) inp.prepend(h('option', { value: now, text: now || '(not set)' }));
+        inp.value = now; inp.onchange = () => set(inp.value);
+      } else if (d.type === 'color') { inp = h('input', { type: 'color', id, value: now }); inp.oninput = () => set(inp.value.toUpperCase()); }
+      else if (d.type === 'bool') { inp = h('input', { type: 'checkbox', id, checked: /^(1|true)$/.test(now) }); inp.onchange = () => set(inp.checked ? 1 : 0); }
+      else if (d.type === 'range' || d.type === 'int') { inp = h('input', { type: 'range', id, min: d.min ?? 0, max: d.max ?? 255, value: now }); inp.oninput = () => set(inp.value); }
+      else { inp = h('input', { type: 'text', id, value: now }); inp.oninput = () => set(inp.value); }
+      box.append(h('label', { for: id, text: d.name === 'BufferMapping' ? 'Direction' : d.description || d.name }), inp);
+    });
+  }).catch(e => { box.textContent = 'Couldn’t load this effect’s settings: ' + e.message; });
+  return box;
+}
+document.getElementById('desc').oninput = e => { current.desc = e.target.value; markDirty(); };
+
+const fetchPlaylist = name => api(`/api/playlist/${enc(name)}`);
+async function fetchNames() { const raw = await api('/api/playlists'); if (!Array.isArray(raw)) throw new Error('FPP didn’t return its playlists'); return raw; }
+async function save() {
+  // FPP writes whatever it is sent, so check first that nobody else changed or created this playlist.
+  if (isNew) { if ((await fetchNames()).includes(currentName)) throw new Error(`FPP already has a playlist called ${currentName}. Go back and pick another name.`); }
+  else if (!same(await fetchPlaylist(currentName), loadedAs)) throw new Error('This playlist was changed on FPP since you opened it. Go back and open it again so those changes aren’t lost.');
+  current.name = currentName;
+  await api(`/api/playlist/${enc(currentName)}`, 'POST', current);
+  isNew = false; dirty = false;
+  loadedAs = await fetchPlaylist(currentName);
+  document.getElementById('btnSave').textContent = 'Save';
+  document.getElementById('editTitle').textContent = currentName;
+}
+document.getElementById('btnSave').onclick = () => act('Playlist saved', save);
+document.getElementById('btnPlay').onclick = () => act(`Playing ${currentName}`, async () => { await save(); await startPlaylist(currentName); });
+document.getElementById('btnDelete').onclick = async () => {
+  let used = 0;
+  try { used = (await api('/api/schedule')).filter(e => e.playlist === currentName).length; } catch (e) {}
+  if (!confirm(`Delete the playlist “${currentName}”?` + (used ? ` The schedule uses it ${used === 1 ? 'once' : used + ' times'}, and those entries will stop working.` : ''))) return;
+  act('Playlist deleted', async () => { if (!isNew) await api(`/api/playlist/${enc(currentName)}`, 'DELETE'); showList(); });
+};
+document.getElementById('btnBack').onclick = () => { if (dirty && !confirm('Leave without saving your changes?')) return; showList(); };
+window.addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+
+async function openPlaylist(name) {
+  await act('Loaded', async () => {
+    current = await fetchPlaylist(name);
+    if (!current || typeof current !== 'object' || Array.isArray(current)) throw new Error(`Couldn't read ${name}`);
+    loadedAs = structuredClone(current); openStep = null;
+    currentName = name; isNew = false; dirty = false;
+    document.getElementById('listView').hidden = true; document.getElementById('editView').hidden = false;
+    document.getElementById('btnSave').textContent = 'Save';
+    renderEditor(); window.scrollTo(0, 0);
+  });
+}
+
+/* ---------- List ---------- */
+async function showList() {
+  dirty = false;
+  document.getElementById('editView').hidden = true; document.getElementById('listView').hidden = false;
+  const box = document.getElementById('playlists'); box.innerHTML = '<p class="empty">Loading…</p>';
+  try {
+    const names = savedNames = await fetchNames();
+    box.innerHTML = '';
+    if (!names.length) { box.append(h('p', { class: 'empty', text: 'No playlists yet. Create one above.' })); return; }
+    for (const n of names.sort((a, b) => a.localeCompare(b))) {
+      box.append(h('div', { class: 'card' },
+        h('div', { class: 'inline' }, h('h3', { text: n, style: 'margin:0' }),
+          h('button', { class: 'small', onclick: () => openPlaylist(n) }, 'Edit'),
+          h('button', { class: 'small', onclick: () => copyPlaylist(n) }, 'Copy'),
+          h('button', { class: 'small primary', onclick: () => act(`Playing ${n}`, () => startPlaylist(n)) }, 'Play'))));
+    }
+  } catch (e) { box.innerHTML = ''; box.append(h('p', { class: 'empty', text: 'Couldn’t load playlists: ' + e.message })); }
+}
+function copyPlaylist(name) {
+  act('Copy ready: change it, then Save', async () => {
+    const names = await fetchNames(); let n = `${name} copy`, k = 2;
+    while (names.includes(n)) n = `${name} copy ${k++}`;
+    startNew(n, await fetchPlaylist(name));
+  });
+}
+function startNew(name, playlist) {
+  current = playlist; currentName = name; isNew = true; dirty = true; openStep = null;
+  document.getElementById('listView').hidden = true; document.getElementById('editView').hidden = false;
+  renderEditor(); document.getElementById('btnSave').textContent = 'Save'; window.scrollTo(0, 0);
+}
+document.getElementById('btnCreate').onclick = () => {
+  const name = document.getElementById('newName').value.trim();
+  if (!name) { toast('Give the playlist a name first', true); return; }
+  if (/[\/\\?#%"]/.test(name)) { toast('Use letters, numbers, spaces, dashes or underscores in the name', true); return; }
+  if (savedNames.includes(name)) { toast(`You already have a playlist called ${name}. Use Edit to change it.`, true); return; }
+  act('New playlist ready: add steps, then Save', async () => {
+    startNew(name, await template(document.getElementById('newTemplate').value));
+  });
+};
+showList();
+</script>
+</body>
+</html>

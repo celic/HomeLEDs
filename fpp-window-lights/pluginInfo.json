@@ -1,0 +1,23 @@
+{
+	"repoName": "fpp-window-lights",
+	"name": "Window Lights",
+	"author": "",
+	"description": "Draws three windows of LEDs, previews every WLED effect in the browser, and plays a look on the real lights when you ask. Adds light groups and the live view to FPP itself, and keeps no show data of its own.",
+	"homeURL": "",
+	"srcURL": "",
+	"bugURL": "",
+	"allowUpdates": 1,
+	"privacy": {
+		"summary": "Runs on this device only.",
+		"sends": [],
+		"collects": [],
+		"sensors": [],
+		"remoteAccess": "none",
+		"systemChanges": [],
+		"closedCode": false,
+		"other": "none"
+	},
+	"versions": [
+		{ "minFPPVersion": "10.6", "maxFPPVersion": "0", "branch": "main", "sha": "" }
+	]
+}

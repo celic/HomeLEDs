@@ -49,12 +49,15 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
         if self.path.startswith("/api/"):
             self._proxy()
+        elif "/." in self.path:  # keep .git and other hidden files private
+            self.send_error(404)
         else:
             super().do_GET()
 
-    do_POST = _proxy
-    do_PUT = _proxy
-    do_DELETE = _proxy
+    def do_POST(self):
+        self._proxy() if self.path.startswith("/api/") else self.send_error(404)
+
+    do_PUT = do_DELETE = do_POST
 
     def log_message(self, fmt, *args):
         if self.path.startswith("/api/") and "fppd/status" not in self.path:
