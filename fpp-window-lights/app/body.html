@@ -1,0 +1,91 @@
+<header>
+<h1>Window lights</h1>
+<nav aria-label="Main"><button type="button" data-view="windows">Windows</button><button type="button" data-view="effects">Effects</button><button type="button" data-view="shows">Shows</button><button type="button" data-view="schedule">Schedule</button><button type="button" data-view="setup" data-fpp>Setup</button></nav>
+<div class="end"><span class="soft" id="player">Connecting</span><a href="/index.php" data-fpp>Open regular FPP</a><button type="button" id="off" data-fpp>All lights off</button></div>
+</header>
+<div id="notice" role="status" hidden><span id="notice-text"></span><button type="button" id="notice-go" hidden></button></div>
+
+<main id="windows" hidden>
+<section class="panel" aria-label="Windows now">
+<canvas id="live" width="1440" height="600" role="img" aria-label="Your three windows, with a row of LEDs above and below each"></canvas>
+<div class="pad">
+<div class="row"><div class="grow"><h2 id="now">Nothing playing</h2><p class="soft" id="now-sub"></p></div>
+<label class="check"><input type="checkbox" id="nums" checked>LED numbers</label>
+<button type="button" id="back" data-fpp>Return to the show</button></div>
+</div></section>
+<section aria-labelledby="scenes-title" style="margin-top:24px">
+<h2 id="scenes-title">Scenes</h2><p class="soft" id="scenes-note" aria-live="polite">Tap one to play it on the lights now.</p>
+<div id="scenes" class="tiles"></div>
+</section>
+</main>
+
+<main id="effects" class="effects" hidden>
+<div id="picking" class="tip" hidden><span id="picking-text"></span><button type="button" class="main" id="pick-ok"></button><button type="button" id="pick-cancel">Cancel</button></div>
+<section class="panel" aria-label="Preview and settings">
+<canvas id="stage" width="1200" height="500" role="img" aria-label="Preview of the chosen effect on your windows"></canvas>
+<div class="pad">
+<div><h2 id="fx-name"></h2><p class="say" id="fx-note" aria-live="polite">Preview only. Your lights have not changed.</p></div>
+<div class="row"><button type="button" class="main grow" id="play">Play on the lights</button><button type="button" id="back2" data-fpp>Return to the show</button></div>
+<div id="win-box"><span class="label">Window</span><div class="opts" id="win"></div></div>
+<div id="row-box"><span class="label">Row</span><div class="opts" id="row"></div></div>
+<div id="how-box"><span class="label">Pattern runs</span><div class="opts" id="how"></div></div>
+<div id="settings"></div>
+<div><button type="button" id="reset">Use the effect's own settings</button></div>
+</div></section>
+<section aria-label="All effects">
+<div class="row"><label class="grow"><span class="label">Find an effect</span><input type="search" id="find" placeholder="Try twinkle or fire"></label>
+<label class="check" style="align-self:end"><input type="checkbox" id="motion">Moving pictures</label></div>
+<p class="soft" id="count" style="margin-top:8px"></p>
+<div id="cards"></div>
+</section>
+</main>
+
+<main id="shows" hidden>
+<section id="show-list">
+<div class="row"><div class="grow"><h2>Shows</h2><p class="soft" id="shows-about">Your FPP playlists, drawn on your windows. Each preview runs through the looks quickly.</p></div><button type="button" class="main" id="show-new">New show</button></div>
+<form id="new-box" class="panel pad narrow" hidden>
+<label><span class="label">Name</span><input type="text" id="new-name" autocomplete="off" maxlength="60"></label>
+<label><span class="label">Start with</span><select id="new-from"><option value="starter">Six Christmas looks</option><option value="empty">Nothing yet</option><option value="off">Lights off only, for a scheduled off time</option></select></label>
+<div class="row"><button type="submit" class="main">Create</button><button type="button" id="new-cancel">Cancel</button></div></form>
+<p class="say" id="shows-note" aria-live="polite"></p>
+<div id="show-cards" class="tiles wide"></div>
+</section>
+<section id="show-edit" hidden>
+<div class="row"><button type="button" id="edit-back">All shows</button><h2 class="grow" id="edit-name"></h2><button type="button" id="edit-delete">Delete</button><button type="button" class="main" id="edit-save">Save</button></div>
+<p class="say" id="edit-note" aria-live="polite"></p>
+<div id="edit-sections"></div>
+</section>
+</main>
+
+<main id="schedule" hidden>
+<div class="row"><h2 class="grow" id="cal-name"></h2><div class="opts" id="cal-view" role="group" aria-label="Calendar view"><button type="button" data-v="week" aria-pressed="true">Week</button><button type="button" data-v="month" aria-pressed="false">Month</button></div><button type="button" id="cal-back" aria-label="Earlier week">‹</button><button type="button" id="cal-now">This week</button><button type="button" id="cal-next" aria-label="Later week">›</button></div>
+<p class="say" id="sched-note" aria-live="polite"></p>
+<div class="sched">
+<div class="panel cal">
+<div id="tray" role="group" aria-label="Your shows"></div>
+<div id="day-pills" role="group" aria-label="Day"></div>
+<div id="week" aria-label="Week calendar" role="group"></div>
+<div id="month" aria-label="Month calendar" role="group" hidden></div>
+<p class="soft" id="cal-note"></p>
+</div>
+<section class="panel" id="sched-edit" aria-label="Edit scheduled show" hidden>
+<canvas id="ed-preview" width="960" height="400" role="img" aria-label="Preview of this show on the windows"></canvas>
+<div class="pad" id="ed-form"></div>
+</section>
+</div>
+<section class="panel cal" aria-labelledby="season-name" style="margin-top:20px"><h3 id="season-name">Through the year</h3><div id="season"></div></section>
+<p class="soft" id="sched-about" style="margin-top:12px" hidden>This is a sample schedule. On your player, this is FPP’s own schedule.</p>
+</main>
+
+<main id="setup" hidden>
+<div class="steps">
+<h2>Set up your windows</h2>
+<section class="panel pad"><h3>1. First channel</h3><p class="soft">The FPP channel where LED 1 starts. It is 1 unless other lights come before these.</p>
+<label style="max-width:200px"><span class="label">First channel</span><input type="number" id="start" min="1" max="8388000" step="1" value="1"></label><p class="say" id="start-note"></p></section>
+<section class="panel"><div class="stage"><canvas id="check" width="1200" height="500" role="img" aria-label="Your windows, for the LED order check"></canvas><div id="ends" hidden></div></div>
+<div class="pad"><h3>2. LED order</h3><p id="check-text">Six LEDs light up one at a time, white. Tap the same spot on the drawing each time, looking from outside. A show that is playing will pause on these windows during the check.</p>
+<div class="row"><button type="button" class="main" id="check-go">Start the check</button><button type="button" id="check-stop" hidden>Stop the check</button></div></div></section>
+<section class="panel pad"><h3>3. Add the windows to FPP</h3><p class="soft">This adds the live view and up to 13 light groups named “Windows…” to FPP. A group you already have for the same LEDs is used instead of adding a copy. Your own groups, outputs, playlists and schedule stay as they are.</p>
+<div class="row"><button type="button" class="main" id="install">Add the windows</button></div><p class="say" id="install-note" aria-live="polite"></p></section>
+</div>
+</main>
