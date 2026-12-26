@@ -45,7 +45,7 @@
 <div class="row"><div class="grow"><h2>Shows</h2><p class="soft" id="shows-about">Your FPP playlists, drawn on your windows. Each preview runs through the looks quickly.</p></div><button type="button" class="main" id="show-new">New show</button></div>
 <form id="new-box" class="panel pad narrow" hidden>
 <label><span class="label">Name</span><input type="text" id="new-name" autocomplete="off" maxlength="60"></label>
-<label><span class="label">Start with</span><select id="new-from"><option value="starter">Six Christmas looks, lights off at the end</option><option value="empty">Nothing yet, lights off at the end</option><option value="off">Lights off only, for a scheduled off time</option></select></label>
+<label><span class="label">Start with</span><select id="new-from"><option value="starter">Six Christmas looks</option><option value="empty">Nothing yet</option><option value="off">Lights off only, for a scheduled off time</option></select></label>
 <div class="row"><button type="submit" class="main">Create</button><button type="button" id="new-cancel">Cancel</button></div></form>
 <p class="say" id="shows-note" aria-live="polite"></p>
 <div id="show-cards" class="tiles wide"></div>
@@ -58,19 +58,22 @@
 </main>
 
 <main id="schedule" hidden>
-<p class="soft" id="sched-about" style="margin-bottom:12px" hidden>This is a sample schedule. On your player, this is FPP’s own schedule.</p>
-<div class="sched">
-<section aria-label="Week"><div class="panel pad">
-<div class="row"><h2 class="grow" id="week-name"></h2><button type="button" id="week-back" aria-label="Earlier week">‹</button><button type="button" id="week-next" aria-label="Later week">›</button><button type="button" class="main" id="sched-add">Schedule a show</button></div>
-<div class="scroll" tabindex="0" role="region" aria-label="Week calendar"><div id="week"></div></div><p class="soft" id="week-note"></p></div>
+<div class="row"><h2 class="grow" id="week-name"></h2><button type="button" id="week-back" aria-label="Earlier week">‹</button><button type="button" id="week-now">This week</button><button type="button" id="week-next" aria-label="Later week">›</button></div>
 <p class="say" id="sched-note" aria-live="polite"></p>
-<div id="sched-list"></div>
-</section>
+<div class="sched">
+<div class="panel cal">
+<div id="tray" role="group" aria-label="Your shows"></div>
+<div id="day-pills" role="group" aria-label="Day"></div>
+<div id="week" aria-label="Week calendar" role="group"></div>
+<p class="soft" id="week-note"></p>
+</div>
 <section class="panel" id="sched-edit" aria-label="Edit scheduled show" hidden>
 <canvas id="ed-preview" width="960" height="400" role="img" aria-label="Preview of this show on the windows"></canvas>
 <div class="pad" id="ed-form"></div>
 </section>
 </div>
+<section class="panel cal" aria-labelledby="season-name" style="margin-top:20px"><h3 id="season-name">Through the year</h3><div id="season"></div></section>
+<p class="soft" id="sched-about" style="margin-top:12px" hidden>This is a sample schedule. On your player, this is FPP’s own schedule.</p>
 </main>
 
 <main id="setup" hidden>

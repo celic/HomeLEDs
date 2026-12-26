@@ -29,6 +29,7 @@
       for (const t of items) t.overridden = items.some(o => o.id < t.id && o.startTime <= t.startTime && o.endTime > t.startTime);
       return { schedule: { enabled: 1, items: items.filter(t => t.endTime > from && t.startTime < to) }, Status: 'OK' };
     }
+    if ((m = /^settings\/(Latitude|Longitude)$/.exec(p))) return { name: m[1], value: (state.place || { Latitude: '40.7', Longitude: '-74' })[m[1]] };
     if (p === 'overlays/models') return state.models;
     if (p === 'fppd/status') return { status_name: 'idle' };
     return undefined;

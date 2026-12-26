@@ -49,11 +49,32 @@ button.warn{border-color:#C9584E;background:#4A211E}
 .part{margin-top:20px}
 .look{display:grid;grid-template-columns:200px minmax(0,1fr) auto;align-items:center;gap:8px 16px;padding:10px;margin-top:8px}.look canvas,.look .blank{border-radius:6px}.look .blank{display:grid;place-items:center;aspect-ratio:12/5;background:var(--field);color:var(--soft);font-size:14px;text-align:center;padding:4px}
 .look .row{gap:6px}.look input[type=number]{width:92px}.stay{display:flex;align-items:center;gap:8px;font-size:15px;color:var(--soft)}
-.sched{display:grid;grid-template-columns:minmax(0,2fr) minmax(320px,1fr);gap:20px;align-items:start}.sched:has(>#sched-edit[hidden]){grid-template-columns:minmax(0,1fr)}
-.scroll{overflow-x:auto}#week{min-width:680px;display:grid;grid-template-columns:52px repeat(7,minmax(0,1fr));gap:0 4px}
-#week .day{font-size:15px;font-weight:700;padding:0 0 8px 4px}#week .today{color:var(--sun)}#week .col{position:relative;height:420px;border-radius:6px;background:var(--field);overflow:hidden}#week .col span{position:absolute;font-size:14px;line-height:1;color:var(--soft)}#week .hours{background:none}
-#week .col button{position:absolute;left:2px;right:2px;min-height:0;padding:3px 6px;border:0;border-radius:6px;color:#101820;text-align:left;font-size:14px;line-height:1.2;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-start;align-items:flex-start}#week .col button small{display:block;font-weight:500;font-size:13px}#week .col button.skipped{opacity:.45}
-.entry{padding:14px 16px;margin-top:10px;display:grid;gap:8px}.entry.off{opacity:.65}
+.sched{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;align-items:start;margin-top:12px}.sched:has(>#sched-edit[hidden]){grid-template-columns:minmax(0,1fr)}
+#sched-edit{position:sticky;top:16px;max-height:calc(100vh - 32px);overflow-y:auto}
+.cal{padding:16px}.cal h3{margin-bottom:10px}
+#tray{display:flex;gap:10px;overflow-x:auto;padding-bottom:14px}#tray button{flex:0 0 132px;padding:0;overflow:hidden;text-align:left;border-radius:8px;border-bottom:4px solid var(--c);touch-action:pan-x;cursor:grab}#tray span{display:block;padding:5px 8px;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#tray p{align-self:center;flex:1 0 150px}
+#day-pills{display:none}
+#week{display:grid;gap:0 5px;user-select:none;-webkit-user-select:none}
+.day{font-size:15px;font-weight:700;padding:0 0 8px 2px}.today{color:var(--sun)}
+.gut{position:relative}.gut span{position:absolute;right:4px;font-size:13px;line-height:1;color:var(--soft);white-space:nowrap;transform:translateY(-50%)}.gut .sun{color:var(--sun);font-weight:600;text-align:right;line-height:1.15}
+.col{position:relative;border-radius:8px;overflow:hidden;cursor:copy}
+.col i{position:absolute;left:0;right:0;height:1px;background:#ffffff12;pointer-events:none}.col i.set{height:0;border-top:2px dashed #FFC867;background:none;opacity:.75}.col i.now{height:2px;background:#FF6B5E;z-index:60}
+.show{position:absolute;left:3px;right:3px;border-radius:8px;background:#101A23;border:1px solid var(--c);border-left:5px solid var(--c);overflow:hidden;cursor:grab;color:var(--ink)}
+.show>button{position:absolute;inset:0;width:100%;min-height:0;padding:5px 6px;border:0;background:none;border-radius:0;text-align:left;font-size:14px;line-height:1.2;display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:1px;cursor:inherit;overflow:hidden}
+.show b,.show small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.show small{font-weight:500;font-size:13px;color:var(--soft)}.show canvas{border-radius:4px;margin-top:4px;flex:none}
+.show.picked{border-color:var(--sun);box-shadow:0 0 0 2px var(--sun);touch-action:none;z-index:50!important}.show.skipped{opacity:.5;border-style:dashed}.show.command{border-style:dotted}
+.grip{position:absolute;left:0;right:0;height:9px;cursor:ns-resize;z-index:2}.grip.a{top:0}.grip.b{bottom:0}.picked .grip{height:18px}.picked .grip::after{content:"";position:absolute;left:calc(50% - 14px);width:28px;height:4px;border-radius:2px;background:var(--sun)}.picked .grip.a::after{top:2px}.picked .grip.b::after{bottom:2px}
+#season{display:grid;grid-template-columns:150px minmax(0,1fr);gap:8px 12px;align-items:center}
+.months{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));font-size:13px;color:var(--soft)}.months span{border-left:1px solid var(--line);padding-left:4px}
+.lane{position:relative;height:40px;border-radius:8px;background:var(--field);overflow:hidden}.lane .here{position:absolute;top:0;bottom:0;background:#ffffff1c;pointer-events:none;min-width:3px}
+.lane-name{min-height:40px;padding:2px 10px;text-align:left;font-size:14px;line-height:1.2;border-left:5px solid var(--c)}.lane-name small{display:block;font-weight:500;color:var(--soft);font-size:13px}.lane-name b,.lane-name small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
+.bar{position:absolute;top:5px;bottom:5px;border-radius:6px;background:var(--c);opacity:.9;cursor:pointer}.bar.off{opacity:.3}.bar u{position:absolute;top:0;bottom:0;width:12px;cursor:ew-resize;touch-action:none}.bar u.a{left:0}.bar u.b{right:0}
+.lane em{position:absolute;inset:0;display:grid;align-items:center;padding:0 10px;font-style:normal;font-size:14px;color:var(--soft);pointer-events:none}
+.ghost{position:fixed;z-index:99;pointer-events:none;width:132px;opacity:.85;border:2px solid var(--sun);border-radius:8px;overflow:hidden}
 .days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}.days button{padding:0}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px}
-@media(max-width:900px){.sched{grid-template-columns:minmax(0,1fr)}#sched-edit{order:-1}.look{grid-template-columns:110px minmax(0,1fr)}.look>.row{grid-column:1/-1}nav button{padding:0 7px;font-size:14px}nav{gap:0}.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.tiles.wide{grid-template-columns:minmax(0,1fr)}.effects{grid-template-columns:minmax(0,1fr)}.effects>.panel{position:static;max-height:none;overflow:hidden}header,main,#notice{padding-inline:16px}#cards{grid-template-columns:repeat(2,minmax(0,1fr))}header .end{margin-left:0}.pad{padding:14px 16px 16px}}
+@media(max-width:900px){.sched{grid-template-columns:minmax(0,1fr)}#sched-edit{position:static;max-height:none}#season{grid-template-columns:minmax(0,1fr)}#season>.corner{display:none}.months span{font-size:12px;padding-left:2px}.lane-name{margin-top:6px}.look{grid-template-columns:110px minmax(0,1fr)}.look>.row{grid-column:1/-1}nav button{padding:0 5px;font-size:14px}nav{gap:0}.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.tiles.wide{grid-template-columns:minmax(0,1fr)}.effects{grid-template-columns:minmax(0,1fr)}.effects>.panel{position:static;max-height:none;overflow:hidden}header,main,#notice{padding-inline:16px}#cards{grid-template-columns:repeat(2,minmax(0,1fr))}header .end{margin-left:0}.pad{padding:14px 16px 16px}}
+@media(max-width:700px){#day-pills{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin-bottom:12px}#day-pills button{padding:6px 0;font-size:13px;line-height:1.25;display:grid;justify-items:center;gap:4px}#day-pills .mini{position:relative;width:70%;height:44px;border-radius:4px;background:var(--field);overflow:hidden}#day-pills .mini i{position:absolute;left:0;right:0;border-radius:2px;background:var(--c)}.cal{padding:12px}.show>button{font-size:16px;padding:8px 10px}.show small{font-size:14px}.show canvas{max-width:300px}}
+/* Always keeps its line, so the calendar doesn't jump under a drag. */
+#sched-note{min-height:1.5em}
+@media(max-width:700px){#week-name{font-size:20px}}

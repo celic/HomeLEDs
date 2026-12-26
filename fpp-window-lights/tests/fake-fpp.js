@@ -10,7 +10,7 @@ module.exports = function (state) {
   return http.createServer(async (q, r) => {
     let body = ''; for await (const c of q) body += c;
     const u = new URL(q.url, 'http://x'), p = decodeURIComponent(u.pathname), send = (code, b, type) => { r.writeHead(code, { 'Content-Type': type || 'application/json' }); r.end(typeof b === 'string' || Buffer.isBuffer(b) ? b : JSON.stringify(b)); };
-    if (p === '/plugin.php') { const f = u.searchParams.get('file'); if (!f) return send(200, execFileSync('php', [path.join(ROOT, 'index.php')]), 'text/html'); return send(200, fs.readFileSync(path.join(ROOT, f)), TYPES[f.split('.').pop()] || 'text/plain'); }
+    if (p === '/plugin.php') { const f = u.searchParams.get('file'); if (!f) return send(200, execFileSync('php', [path.join(ROOT, 'index.php')]), 'text/html'); return send(200, fs.readFileSync(path.join(ROOT, '..', f)), TYPES[f.split('.').pop()] || 'text/plain'); }
     if (!p.startsWith('/api/')) return send(404, 'no');
     const a = p.slice(5); if (q.method !== 'GET') state.log.push([q.method, a, body]);
     let m;
@@ -30,7 +30,7 @@ module.exports = function (state) {
       if (command === 'Stop Now') { sh.status = 'idle'; return send(200, 'OK', 'text/plain'); }
       for (const n of args[0].split(',')) if (!state.live[n]) return send(500, 'No model found: ' + n);
       for (const n of args[0].split(',')) if (command === 'Overlay Model State') state.running[n] = { ...state.running[n] }; else if (command === 'Overlay Model Fill') state.running[n] = { fill: args[2] }; else if (args[2] === 'Stop Effects') delete state.running[n]; else { if (!state.effects[args[2]] || args.length - 3 < state.effects[args[2]].length) return send(500, 'Could not start effect'); state.running[n] = { effect: args[2], args: args.slice(3) }; } return send(200, 'OK', 'text/plain'); }
-    if (/^(playlists?|schedule)(\/|$)|^fppd\/schedule/.test(a)) {
+    if (/^(playlists?|schedule)(\/|$)|^fppd\/schedule|^settings\//.test(a)) {
       // FPP reads a playlist only from a request marked as JSON (limonade.php).
       if (/^playlist\//.test(a) && q.method === 'POST' && !/^application\/json/.test(q.headers['content-type'] || '')) return send(400, { Status: 'Error', Message: 'The request did not contain a playlist.' });
       try { return send(200, sample(state, a + u.search, q.method, body ? JSON.parse(body) : undefined)); } catch (e) { return send(e.status || 500, e.message, 'text/plain'); }

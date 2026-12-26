@@ -190,6 +190,51 @@
   const over = (e, today) => !yearly(e) && isDate(e.endDate) && e.endDate < today;
   const sentence = e => (e.playlist || 'A show') + ' plays ' + dayText(e.day) + ', ' + timeText(e.startTime, e.startTimeOffset) + ' to ' + timeText(e.endTime, e.endTimeOffset) + '.';
   const newEntry = playlist => ({ enabled: 1, sequence: 0, playlist, day: 7, startTime: 'SunSet', startTimeOffset: 0, endTime: '23:00:00', endTimeOffset: 0, repeat: 1, startDate: '0000-12-01', startDateOffset: 0, endDate: '0000-01-06', endDateOffset: 0, stopType: 0 });
+  // Sun times for a day in minutes after midnight, worked out as FPP does: 90.8 degrees for sunrise and sunset, 96 for dawn and dusk.
+  function sunTimes(date, lat, lon) {
+    const noon = new Date(date.getFullYear(), date.getMonth(), date.getDate(), 12), rad = Math.PI / 180, n = Math.floor(noon / 864e5 + 2440587.5 - 2451545 + 0.0008 + 0.5 - lon / 360) + 0.0009 - lon / 360;
+    const M = (357.5291 + 0.98560028 * n) % 360, Q = 1.9148 * Math.sin(M * rad) + 0.02 * Math.sin(2 * M * rad) + 0.0003 * Math.sin(3 * M * rad), l = (M + Q + 282.9372) % 360;
+    const transit = 2451545 + n + 0.0053 * Math.sin(M * rad) - 0.0069 * Math.sin(2 * l * rad), dec = Math.asin(Math.sin(l * rad) * Math.sin(23.44 * rad));
+    const at = (zenith, side, none) => {
+      const c = (Math.cos(zenith * rad) - Math.sin(lat * rad) * Math.sin(dec)) / (Math.cos(lat * rad) * Math.cos(dec));
+      if (!(Math.abs(c) <= 1)) return none;
+      const t = new Date((transit + side * Math.acos(c) / rad / 360 - 2440587.5) * 864e5);
+      return t.getHours() * 60 + t.getMinutes();
+    };
+    return { SunRise: at(90.833, -1, 480), SunSet: at(90.833, 1, 1200), Dawn: at(96, -1, 480), Dusk: at(96, 1, 1200) };
+  }
+  const minuteOf = (t, offset, sun) => { t = normTime(t); if (SUN[t]) return sun[t] + (Number(offset) || 0); const m = /^(\d{1,2}):(\d{2})/.exec(t); return m ? +m[1] * 60 + +m[2] : 0; };
+  // Start and end on one day, in minutes after that day's midnight. An end before the start is on the next day.
+  function span(e, sun) { const a = minuteOf(e.startTime, e.startTimeOffset, sun); let b = minuteOf(e.endTime, e.endTimeOffset, sun); if (b < a) b += 1440; return { a, b }; }
+  // The same entry with its start or end moved to a minute of the day. A time tied to the sun stays tied to it.
+  function moved(e, which, minute, sun) {
+    const t = normTime(e[which]), out = { ...e }, m = Math.round(minute);
+    if (SUN[t]) { out[which + 'Offset'] = Math.max(-120, Math.min(120, m - sun[t])); return out; }
+    const day = m === 1440 && which === 'endTime' ? 1440 : ((m % 1440) + 1440) % 1440, p = n => String(n).padStart(2, '0');
+    out[which] = p(Math.floor(day / 60)) + ':' + p(day % 60) + ':00'; return out;
+  }
+  const dayName = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  // Is this date between the entry's first and last day? Null for holidays, which only FPP can look up.
+  function inSeason(e, date) {
+    if (!isDate(e.startDate) || !isDate(e.endDate)) return null;
+    const full = dayName(date);
+    if (!yearly(e)) return full >= e.startDate && full <= e.endDate;
+    const md = full.slice(5), a = e.startDate.slice(5), b = e.endDate.slice(5);
+    return a <= b ? md >= a && md <= b : md >= a || md <= b;
+  }
+  function plays(e, date) { const d = daysOf(e.day); return !!inSeason(e, date) && (d ? d.includes(date.getDay()) : +e.day === 14 ? date.getDate() % 2 === 1 : +e.day === 15 ? date.getDate() % 2 === 0 : false); }
+  // The stretches of its season inside a window of days: [{ from, to }] as day numbers, or null for holidays.
+  function seasons(e, start, count) {
+    const out = [];
+    for (let n = 0; n < count; n++) {
+      const inside = inSeason(e, new Date(start.getFullYear(), start.getMonth(), start.getDate() + n)); if (inside === null) return null;
+      const last = out[out.length - 1]; if (inside) { if (last && last.to === n) last.to = n + 1; else out.push({ from: n, to: n + 1 }); }
+    }
+    return out;
+  }
+  // A show that lights anything always ends by turning it off, or FPP leaves it lit. Added once, at the very end.
+  function withEnd(p, models) { return leavesOn(p, models) ? { ...p, leadOut: [...(Array.isArray(p.leadOut) ? p.leadOut : []), offStep(models.map(m => m.name))] } : p; }
+
   // What is wrong with an entry, in words, or ''.
   function entryProblem(e) {
     if (!e.playlist) return 'Pick a show.';
@@ -205,6 +250,6 @@
   }
 
   const api = { ROWS, SOLID, STRIPS, SCENES, SUN, DAY, STOP, sceneLook, lookIds, lookCommands, cmd, wait, offStep, lookEntries, isLook, isOff, isOn, player, frames, leavesOn, rows, readArgs, rowLook,
-    daysOf, dayCode, dayText, normTime, clock, timeText, isDate, yearly, dateText, isShow, over, sentence, newEntry, entryProblem };
+    daysOf, dayCode, dayText, normTime, clock, timeText, isDate, yearly, dateText, isShow, over, sentence, newEntry, entryProblem, sunTimes, span, moved, dayName, inSeason, plays, seasons, withEnd };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Shows = api;
 })(this);

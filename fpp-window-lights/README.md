@@ -4,11 +4,19 @@ A visual page for three windows with a row of 19 LEDs above and below each (114 
 
 - **Effects**: every WLED effect plays on a drawing of the windows. Previews run in your phone or computer, not on the player. Nothing reaches the lights until you press "Play on the lights".
 - **Windows**: shows what the lights are doing now, at up to 10 updates a second, only while that screen is open. Six one-tap scenes.
-- **Shows**: your FPP playlists, drawn on the windows. Build one from looks picked on the Effects screen, set how long each stays, and turn the lights off at the end. Steps this page can't draw are kept exactly as they are.
-- **Schedule**: FPP's own schedule as a week and a list. Warns when a show would leave the lights on.
+- **Shows**: your FPP playlists, drawn on the windows. Build one from looks picked on the Effects screen, set how long each stays, and save. A last step that turns the lights off is added for you and shows only inside the show. Steps this page can't draw are kept exactly as they are.
+- **Schedule**: FPP's own schedule as a week calendar that draws each show on the windows. Drag a show onto a day, drag a block to move it, or drag its edges to change the times. Sunset is marked, and a year view shows which dates each show runs.
 - **Setup**: checks the LED order, then adds the live view and the light groups that FPP doesn't have yet. Groups you already made for the same LEDs are found by their channels, used as they are, and never changed. You restart FPPD yourself on the regular site.
 
 FPP keeps all the data. The regular FPP site shows the same groups and outputs. Uninstalling removes only what Setup added.
+
+## Install
+
+1. On the FPP site, open the Plugin Manager. Pasting an address needs FPP's User Interface Level set to Developer.
+2. Paste `https://github.com/celic/HomeLEDs` in the "Find a Plugin" box and install Window Lights.
+3. Open Status/Control, then Window lights, then Setup.
+
+FPP copies the whole repository and reads `pluginInfo.json`, `menu.inc` and `scripts/` from its top folder. Everything else in the plugin is in this folder.
 
 ## With a running playlist
 
@@ -23,6 +31,6 @@ Tested against a stand-in for FPP's web API and against FPP 10.6 source code. No
 ## For developers
 
 - `app/core.js` holds the wiring, groups and effect settings. `app/engine.js` runs the effects. `app/app.js` is the page.
-- `app/shows.js` reads and writes FPP's playlists and schedule. `app/screens.js` is the Shows and Schedule screens and the scenes.
+- `app/shows.js` reads and writes FPP's playlists and schedule. `app/schedule.js` is the Schedule screen. `app/screens.js` is the Shows screen and the scenes.
 - Tests: `node --test tests/*.test.js`. `node tests/make-tryout.js <folder>` builds the copy with sample shows.
 - `app/effects.wasm` is FPP 10.6's own WLED effect code, built with `wasm-src/build.sh`. That code is WLED's, under EUPL v1.2 or later, with parts from FPP under LGPL v2.1.

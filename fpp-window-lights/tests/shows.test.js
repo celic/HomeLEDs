@@ -50,3 +50,22 @@ test('schedule entries in words, and what is wrong with them', () => {
   assert.match(L.entryProblem({ ...e, day: 65536 }), /one day/); assert.match(L.entryProblem({ ...e, endTime: 'SunSet' }), /same/); assert.match(L.entryProblem({ ...e, startDate: '2026-12-01', endDate: '2026-01-06' }), /before/); assert.match(L.entryProblem({ ...e, startTimeOffset: 500 }), /120/);
   assert.ok(L.over({ ...e, startDate: '2025-12-01', endDate: '2026-01-06' }, '2026-12-26')); assert.ok(!L.over(e, '2026-12-26'));
 });
+test('sunset is within two minutes of published times', () => {
+  // US Naval Observatory style values, in UTC minutes: New York 2026-12-21 sunset 21:32, 2026-06-21 sunset 00:31 next day; London 2026-03-20 sunset 18:14.
+  const utc = (y, m, d, lat, lon) => { const day = new Date(y, m - 1, d), t = L.sunTimes(day, lat, lon).SunSet; return (t + day.getTimezoneOffset() + 1440) % 1440; };
+  assert.ok(Math.abs(utc(2026, 12, 21, 40.71, -74.01) - (21 * 60 + 32)) <= 2); assert.ok(Math.abs(utc(2026, 6, 21, 40.71, -74.01) - 31) <= 2); assert.ok(Math.abs(utc(2026, 3, 20, 51.51, -0.13) - (18 * 60 + 14)) <= 2);
+  assert.equal(L.sunTimes(new Date(2026, 11, 21), 80, 0).SunSet, 1200);
+});
+test('moving an entry on the calendar', () => {
+  const e = L.newEntry('Christmas'), sun = { SunSet: 1000, Dusk: 1030, SunRise: 440, Dawn: 410 };
+  assert.deepEqual(L.span(e, sun), { a: 1000, b: 1380 }); assert.deepEqual([L.moved(e, 'startTime', 1045, sun).startTime, L.moved(e, 'startTime', 1045, sun).startTimeOffset], ['SunSet', 45]); assert.equal(L.moved(e, 'startTime', 400, sun).startTimeOffset, -120);
+  assert.equal(L.moved(e, 'endTime', 1440, sun).endTime, '24:00:00'); const late = L.moved(e, 'endTime', 1500, sun); assert.equal(late.endTime, '01:00:00'); assert.equal(L.span(late, sun).b, 1500);
+});
+test('seasons across New Year, and days that play', () => {
+  const e = L.newEntry('Christmas'), nov = new Date(2026, 10, 1); assert.deepEqual(L.seasons(e, nov, 365), [{ from: 30, to: 67 }]); assert.equal(L.seasons({ ...e, startDate: 'Thanksgiving' }, nov, 365), null);
+  assert.ok(L.plays({ ...e, day: 5 }, new Date(2026, 11, 25))); assert.ok(!L.plays({ ...e, day: 5 }, new Date(2026, 11, 26))); assert.ok(!L.plays(e, new Date(2026, 6, 1))); assert.ok(L.plays({ ...e, day: 14 }, new Date(2026, 11, 25)));
+});
+test('the step that ends a show is added once, last, and only where something is lit', () => {
+  const quiet = S.playlists['Quiet evening'], done = L.withEnd(quiet, models); assert.equal(done.leadOut.length, 1); assert.deepEqual(done.leadOut[0], L.offStep(names)); assert.equal(quiet.leadOut.length, 0);
+  assert.equal(L.withEnd(done, models), done); assert.equal(L.withEnd(S.playlists.Christmas, models), S.playlists.Christmas); const seq = { mainPlaylist: [{ type: 'sequence' }] }; assert.equal(L.withEnd(seq, models), seq);
+});

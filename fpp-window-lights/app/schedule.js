@@ -1,0 +1,250 @@
+/* The Schedule screen: FPP's own schedule as a calendar you can drag, and as a year. Nothing changes in FPP until "Save to FPP". */
+window.ScheduleScreen = function (H) {
+  'use strict';
+  const { $, el, api, S, busy, C, L, copy, same, say, twice, demo } = H, SNAP = 15, HEIGHT = 480;
+  let sched = null, was = null, playlists = [], shows = {}, item = null, week = 0, dayAt = new Date().getDay(), place = null, fromFpp = [], loaded = 0; // item: { i, e } while editing, i = -1 for a new one
+  const COLORS = ['#FFC867', '#8FBCF2', '#8ED1A4', '#F2A7A0', '#C9B2F0', '#7FD3D6', '#E8D58A'], colorOf = name => COLORS[Math.max(0, playlists.indexOf(name)) % COLORS.length];
+  const phone = () => innerWidth <= 700, midnight = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + (n || 0)), round = m => Math.round(m / SNAP) * SNAP;
+  const sunday = () => { const d = new Date(); return midnight(d, week * 7 - d.getDay()); }, sun = d => L.sunTimes(d, place.lat, place.lon), short = d => d.toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
+
+  // ---- Loading and saving ----
+  async function open() {
+    const mine = ++loaded;
+    try {
+      await H.loadLive(); const names = await H.list(), s = await api('schedule');
+      if (!Array.isArray(s)) throw new Error('FPP didn’t send its schedule.');
+      if (!place) { const one = async (n, d) => { try { const r = await api('settings/' + n), v = parseFloat(r.value ?? r.default); return Number.isFinite(v) ? v : d; } catch { return d; } }; place = { lat: await one('Latitude', 38.938524), lon: await one('Longitude', -104.600945) }; }
+      if (mine !== loaded) return;
+      playlists = names.sort((a, b) => a.localeCompare(b)); sched = s; was = copy(s); shows = {}; pics.clear();
+      await fetchWeek(); draw();
+      for (const n of playlists) { try { shows[n] = await H.getShow(n); } catch { shows[n] = null; } if (mine !== loaded) return; paintAll(n); }
+      if (!drag) draw(); if (item) preview();
+    } catch (x) { if (mine === loaded) { sched = null; say('sched-note', 'The schedule could not be loaded: ' + x.message); } }
+  }
+  // FPP works out what it will really play. Only an entry that is being edited is worked out here.
+  async function fetchWeek() {
+    const a = sunday(), at = week;
+    try { const r = await api('fppd/schedule/range?start=' + a / 1000 + '&end=' + midnight(a, 7) / 1000); if (at === week) fromFpp = (r.schedule || {}).items || []; }
+    catch { if (at === week) fromFpp = null; }
+  }
+  async function save(next) {
+    if (!sched) throw new Error('The schedule hasn’t loaded.');
+    if (!same(await api('schedule'), was)) { item = null; await open(); throw new Error('The schedule was changed on the regular FPP site in the meantime. It is up to date here now, so please make your change again.'); }
+    await api('schedule', 'POST', next); sched = await api('schedule'); was = copy(sched); fromFpp = null; // drawn from the entries until FPP has read them
+    let late = ''; try { await api('schedule/reload', 'POST', ''); } catch { late = ' FPP did not pick it up yet. Restart FPPD on the regular FPP site.'; }
+    setTimeout(async () => { await fetchWeek(); if (sched) draw(); }, demo ? 0 : 1500);
+    return late;
+  }
+
+  // ---- One small picture per show, copied onto every day it plays ----
+  const pics = new Map();
+  // step: a tall block shows several looks at once, each one step further into the show.
+  function pic(name, step) {
+    const key = step + '|' + name;
+    if (!pics.has(key)) { const p = shows[name]; if (!p) return null; const base = step ? pic(name, 0) : null, now = performance.now(), q = { cv: el('canvas', { width: 480, height: 200 }), moments: base ? base.moments : H.moments(p), runs: base ? base.runs : [], from: (base ? base.from : now) - step * H.EACH }; pics.set(key, q); H.frame(q, now); }
+    return pics.get(key);
+  }
+  const onto = (cv, q) => { const g = cv.getContext('2d'); if (q) g.drawImage(q.cv, 0, 0, cv.width, cv.height); else { g.fillStyle = '#17212A'; g.fillRect(0, 0, cv.width, cv.height); } };
+  const mini = (name, step) => { const cv = el('canvas', { width: 240, height: 100 }); cv.dataset.show = name; cv.dataset.step = step || 0; cv.setAttribute('aria-hidden', 'true'); onto(cv, pic(name, step || 0)); return cv; };
+  function paintAll(only) { for (const cv of document.querySelectorAll('#schedule canvas[data-show]')) if (!only || cv.dataset.show === only) onto(cv, pic(cv.dataset.show, +cv.dataset.step)); }
+  let last = 0;
+  function tick(now) {
+    requestAnimationFrame(tick);
+    if (document.hidden || S.view !== 'schedule' || !H.moving() || now - last < 100) return;
+    last = now; const seen = new Set([...document.querySelectorAll('#schedule canvas[data-show]')].map(c => c.dataset.step + '|' + c.dataset.show));
+    for (const n of seen) { const q = pics.get(n); if (q) H.frame(q, now); } paintAll();
+  }
+  requestAnimationFrame(tick);
+
+  // ---- The week ----
+  // Blocks to draw: { id, e, d, a, b } with minutes after that day's midnight.
+  function blocks() {
+    const start = sunday(), out = [], list = sched.map((e, id) => ({ e, id })), edited = item && item.i;
+    if (item && item.i < 0) list.push({ e: item.e, id: -1 });
+    for (const { e, id } of list) {
+      const draft = item && edited === id, now = draft ? item.e : e;
+      if (fromFpp && !draft) {
+        for (const t of fromFpp.filter(x => x.id === id)) { const s = new Date(t.startTime * 1000), d = Math.round((midnight(s) - start) / 864e5); if (d >= 0 && d < 7) { const a = s.getHours() * 60 + s.getMinutes(); out.push({ id, e: now, d, a, b: a + (t.endTime - t.startTime) / 60 }); } }
+      } else if (draft || Number(e.enabled)) for (let d = 0; d < 7; d++) { const day = midnight(start, d); if (L.plays(now, day)) { const s = L.span(now, sun(day)); out.push({ id, e: now, d, a: s.a, b: L.isShow(now) ? s.b : s.a }); } }
+    }
+    // The show higher in FPP's list wins; one that would start while it plays is skipped.
+    const rank = b => b.id < 0 ? sched.length : b.id;
+    for (const b of out) b.skipped = L.isShow(b.e) && out.some(o => o.d === b.d && L.isShow(o.e) && Number(o.e.enabled) && rank(o) < rank(b) && o.a <= b.a && o.b > b.a);
+    return out;
+  }
+  let scale = null; // { lo, hi, px } of what is on screen, so a drag doesn't make the hours jump
+  function draw() {
+    if (!sched) return;
+    const start = sunday(), today = L.dayName(new Date()), all = blocks(), wide = !phone(), suns = [0, 1, 2, 3, 4, 5, 6].map(d => sun(midnight(start, d)));
+    $('week-name').textContent = short(start) + ' to ' + short(midnight(start, 6)); $('week-now').hidden = week === 0;
+    if (!drag) { const lo = Math.floor((Math.min(16 * 60, suns[0].SunSet - 60, ...all.map(b => b.a))) / 60), hi = Math.min(lo + 24, Math.ceil(Math.max(24 * 60, ...all.map(b => b.b)) / 60)); scale = { lo, hi, px: HEIGHT / ((hi - lo) * 60) }; }
+    const { lo, hi, px } = scale, y = m => (m - lo * 60) * px, box = $('week'), days = wide ? [0, 1, 2, 3, 4, 5, 6] : [dayAt], every = hi - lo > 14 ? 3 : hi - lo > 9 ? 2 : 1, set = suns[days[0]].SunSet;
+    box.style.gridTemplateColumns = '58px repeat(' + days.length + ',minmax(0,1fr))';
+    const hours = Array.from({ length: hi - lo + 1 }, (_, n) => lo + n).filter(h => !((h - lo) % every)), gut = el('div', { className: 'gut' }, ...hours.filter(h => h > lo && h < hi && Math.abs(y(h * 60) - y(set)) > 24).map(h => { const s = el('span', { textContent: L.clock(h * 60).replace(':00', '') }); s.style.top = y(h * 60) + 'px'; return s; }));
+    if (set > lo * 60 && set < hi * 60) { const s = el('span', { className: 'sun' }, 'Sunset', el('br'), L.clock(set).replace(' PM', '')); s.style.top = y(set) + 'px'; gut.append(s); }
+    gut.style.height = HEIGHT + 'px';
+    const cols = days.map(d => {
+      const col = el('div', { className: 'col' }), at = v => Math.max(0, Math.min(100, y(v) / HEIGHT * 100)).toFixed(1) + '%';
+      col.dataset.d = d; col.style.cssText = 'height:' + HEIGHT + 'px;background:linear-gradient(#2F5877 ' + at(suns[d].SunRise + 60) + ',#2F5877 ' + at(suns[d].SunSet - 90) + ',#5B4A63 ' + at(suns[d].SunSet) + ',#142433 ' + at(suns[d].Dusk + 25) + ',#0B131B 100%)';
+      for (const h of hours) { const i = el('i'); i.style.top = y(h * 60) + 'px'; col.append(i); }
+      const line = el('i', { className: 'set' }); line.style.top = y(suns[d].SunSet) + 'px'; col.append(line);
+      if (L.dayName(midnight(start, d)) === today) { const n = new Date(), i = el('i', { className: 'now' }), m = n.getHours() * 60 + n.getMinutes(); if (m > lo * 60) { i.style.top = y(m) + 'px'; col.append(i); } }
+      all.filter(b => b.d === d).forEach(b => col.append(block(b, y))); return col;
+    });
+    const keep = document.activeElement && document.activeElement.closest('.show'), focus = keep && [keep.dataset.id, keep.parentNode.dataset.d];
+    box.replaceChildren(el('div'), ...days.map(d => { const n = midnight(start, d); return el('div', { className: 'day' + (L.dayName(n) === today ? ' today' : ''), textContent: n.toLocaleDateString('en-US', wide ? { weekday: 'short' } : { weekday: 'long' }) + ' ' + n.getDate() }); }), gut, ...cols);
+    if (focus) { const b = box.querySelector('.col[data-d="' + focus[1] + '"] .show[data-id="' + focus[0] + '"] button'); if (b) b.focus({ preventScroll: true }); }
+    $('day-pills').replaceChildren(...[0, 1, 2, 3, 4, 5, 6].map(d => {
+      const n = midnight(start, d), m = el('span', { className: 'mini' }, ...all.filter(b => b.d === d && !b.skipped).map(b => { const i = el('i'); i.style.cssText = '--c:' + colorOf(b.e.playlist) + ';top:' + y(b.a) / HEIGHT * 100 + '%;height:' + Math.max(4, (b.b - b.a) * px / HEIGHT * 100) + '%'; return i; }));
+      const p = el('button', { type: 'button', onclick: () => { dayAt = d; draw(); } }, el('span', { className: L.dayName(n) === today ? 'today' : '', textContent: n.toLocaleDateString('en-US', { weekday: 'short' }) }), el('span', { textContent: n.getDate() }), m); p.setAttribute('aria-pressed', String(d === dayAt)); p.setAttribute('aria-label', L.DAY[d] + ' ' + n.getDate()); return p;
+    }));
+    $('week-note').textContent = !playlists.length ? 'Make a show first, on the Shows screen.' : Math.abs(place.lat - 38.938524) < 1e-4 && Math.abs(place.lon + 104.600945) < 1e-4 ? 'Sunset here is for Falcon, Colorado, which is FPP’s standard setting. Set your own location on the regular FPP site to get your sunset.' : wide ? 'Drag a show onto a day, or drag its edges to change the times.' : 'Tap a show to change it. Tap an empty time to add one.';
+    drawTray(); drawSeason();
+  }
+  const brief = b => L.clock(b.a).replace(/ .M/, '') + (b.b > b.a ? ' to ' + L.clock(b.b).replace(/ .M/, '') : '');
+  // How many looks fit under the name, at most four, and never more than the show has.
+  function pictures(name, h) {
+    const box = $('week'), n = phone() ? 1 : 7, w = Math.min(300, (box.clientWidth - 58) / n - 32) * 5 / 12 + 4, q = shows[name] && pic(name, 0), free = h - (phone() ? 52 : 44), room = Math.floor(free / w);
+    if (!room && free >= 36) { const cv = mini(name, 0); cv.style.width = (free - 6) * 12 / 5 + 'px'; return [cv]; }
+    return Array.from({ length: Math.max(0, Math.min(4, room, q ? q.moments.length : 1)) }, (_, k) => mini(name, k));
+  }
+  const times = b => L.clock(b.a) + (b.b > b.a ? ' to ' + L.clock(b.b) : '');
+  function block(b, y) {
+    const { e, id } = b, show = L.isShow(e), h = Math.max(20, (b.b - b.a) * scale.px - 2), name = show ? e.playlist : e.command, gone = show && !Number(e.sequence) && !playlists.includes(e.playlist), picked = item && item.i === id;
+    const face = el('button', { type: 'button' }, el('b', { textContent: name }), ...(h > 36 ? [el('small', { textContent: b.skipped ? 'Skipped' : gone ? 'Show missing' : brief(b) })] : []), ...(show ? pictures(name, h) : []));
+    face.setAttribute('aria-label', name + ', ' + L.DAY[b.d] + ', ' + times(b) + (b.skipped ? ', skipped because another show is playing' : '') + (gone ? ', this show no longer exists' : ''));
+    face.onclick = () => { if (dragged) return; if (show) { if (!picked) pick(id); } else say('sched-note', name + ' is an FPP command. Change it on the regular FPP site.'); };
+    face.onkeydown = ev => { const d = { ArrowUp: -SNAP, ArrowDown: SNAP }[ev.key]; if (!d || !show) return; ev.preventDefault(); if (!picked) pick(id); shift('move', copy(item.e), d, b.d); draw(); drawForm(); };
+    const box = el('div', { className: 'show' + (b.skipped ? ' skipped' : '') + (picked ? ' picked' : '') + (show ? '' : ' command') }, face, ...(show ? [el('div', { className: 'grip a' }), el('div', { className: 'grip b' })] : []));
+    box.dataset.id = id; box.style.cssText = '--c:' + (gone ? '#C9584E' : show ? colorOf(name) : '#A9B8C4') + ';top:' + y(b.a) + 'px;height:' + h + 'px;z-index:' + (40 - (id < 0 ? sched.length : id)); return box;
+  }
+  function shift(how, base, by, d) {
+    const s = sun(midnight(sunday(), d)), at = L.span(base, s); let e = base;
+    if (how !== 'b') { const a = how === 'a' ? Math.min(at.a + by, at.b - SNAP) : at.a + by; if (a < 0 || a >= 1440) return; e = L.moved(e, 'startTime', a, s); }
+    if (how !== 'a') e = L.moved(e, 'endTime', how === 'b' ? Math.max(at.b + by, at.a + SNAP) : at.b + by, s);
+    Object.assign(item.e, e);
+  }
+
+  // ---- Dragging ----
+  let drag = null, dragged = false;
+  function follow(move, done) {
+    const end = ev => { removeEventListener('pointermove', move); removeEventListener('pointerup', end); removeEventListener('pointercancel', end); const d = drag; drag = null; if (d) done(ev, d); setTimeout(() => { dragged = false; }); };
+    addEventListener('pointermove', move); addEventListener('pointerup', end); addEventListener('pointercancel', end);
+  }
+  // Measured on the calendar itself, because a drag redraws the columns.
+  const minuteAt = ev => scale.lo * 60 + (ev.clientY - $('week').querySelector('.col').getBoundingClientRect().top) / scale.px;
+  $('week').addEventListener('pointerdown', ev => {
+    const col = ev.target.closest('.col'); if (!col || ev.button || !sched) return;
+    const box = ev.target.closest('.show'), d = +col.dataset.d, y0 = ev.clientY; dragged = false;
+    if (box) {
+      const id = +box.dataset.id, held = box.classList.contains('picked'); if (box.classList.contains('command') || (ev.pointerType !== 'mouse' && !held)) return;
+      const how = ev.target.classList.contains('grip') ? (ev.target.classList.contains('a') ? 'a' : 'b') : 'move'; let base = null; drag = {};
+      follow(m => { const by = round((m.clientY - y0) / scale.px); if (!base) { if (Math.abs(m.clientY - y0) < 5) return; if (!item || item.i !== id) pick(id, true); base = copy(item.e); dragged = true; } if (by !== drag.by) { drag.by = by; shift(how, base, by, d); draw(); drawForm(); } }, () => { if (base) { draw(); drawForm(); } });
+    } else if (ev.pointerType === 'mouse') {
+      const from = Math.floor(minuteAt(ev) / SNAP) * SNAP; let made = false; drag = {};
+      follow(m => { if (Math.abs(m.clientY - y0) < 8 && !made) return; const to = round(minuteAt(m)), a = Math.min(from, to), b = Math.max(from, to, a + SNAP); if (!made) { made = true; dragged = true; create(d, a, b, null, true); } if (item) { const s = sun(midnight(sunday(), d)); Object.assign(item.e, L.moved(L.moved(item.e, 'startTime', Math.min(a, 1425), s), 'endTime', b, s)); draw(); drawForm(); } }, () => { if (made) draw(); });
+    }
+  });
+  $('week').addEventListener('click', ev => { const col = ev.target.closest('.col'); if (!col || dragged || ev.target.closest('.show') || !sched) return; const a = Math.min(1410, Math.floor(minuteAt(ev) / 30) * 30); create(+col.dataset.d, a, a + 120); });
+  // A new entry on one weekday. Over Christmas it follows the season each year, otherwise it runs for a month.
+  function create(d, a, b, name, quiet) {
+    if (!playlists.length) return say('sched-note', 'Make a show first, on the Shows screen.');
+    const day = midnight(sunday(), d), e = L.newEntry(name || (item && item.i < 0 && item.e.playlist) || (playlists.includes('Christmas') ? 'Christmas' : playlists[0])), s = sun(day);
+    e.day = d; if (!L.inSeason(e, day)) { e.startDate = L.dayName(day); e.endDate = L.dayName(midnight(day, 30)); }
+    e.startTime = '17:00:00'; begin(-1, L.moved(L.moved(e, 'startTime', a, s), 'endTime', b, s), quiet);
+  }
+  function drawTray() {
+    if (drag) return;
+    $('tray').replaceChildren(...playlists.map(n => {
+      const b = el('button', { type: 'button', onclick: () => { if (dragged) return; const day = midnight(sunday(), 0), e = L.newEntry(n); if (!L.inSeason(e, day) && !L.inSeason(e, midnight(day, 6))) { e.startDate = L.dayName(day); e.endDate = L.dayName(midnight(day, 30)); } begin(-1, e); } }, mini(n), el('span', { textContent: n }));
+      b.style.setProperty('--c', colorOf(n)); b.setAttribute('aria-label', 'Schedule ' + n);
+      b.addEventListener('pointerdown', ev => {
+        if (ev.button || ev.pointerType !== 'mouse') return; ev.preventDefault(); const x0 = ev.clientX, y0 = ev.clientY; let ghost = null; drag = {};
+        follow(m => { if (!ghost) { if (Math.hypot(m.clientX - x0, m.clientY - y0) < 6) return; dragged = true; ghost = el('div', { className: 'ghost' }, mini(n)); document.body.append(ghost); } ghost.style.left = m.clientX - 66 + 'px'; ghost.style.top = m.clientY - 10 + 'px'; },
+          m => { if (!ghost) return; ghost.remove(); const under = document.elementFromPoint(m.clientX, m.clientY), col = under && under.closest('#week .col'); if (col) { const a = Math.max(0, Math.min(1410, round(minuteAt(m)))); create(+col.dataset.d, a, a + 120, n); } });
+      });
+      return b;
+    }));
+  }
+
+  // ---- The year ----
+  function drawSeason() {
+    const now = new Date(), first = new Date(now.getFullYear(), now.getMonth() - 1, 1), months = Array.from({ length: 13 }, (_, n) => new Date(first.getFullYear(), first.getMonth() + n, 1)), total = Math.round((months[12] - first) / 864e5), pct = n => n / total * 100 + '%';
+    const here = Math.round((sunday() - first) / 864e5), list = sched.map((e, i) => ({ e: item && item.i === i ? item.e : e, i })).concat(item && item.i < 0 ? [{ e: item.e, i: -1 }] : []);
+    const head = el('div', { className: 'months' }, ...months.slice(0, 12).map(m => el('span', { textContent: m.toLocaleDateString('en-US', { month: phone() ? 'narrow' : 'short' }) }))); head.style.gridTemplateColumns = months.slice(0, 12).map((m, n) => Math.round((months[n + 1] - m) / 864e5) + 'fr').join(' ');
+    $('season').replaceChildren(el('div', { className: 'corner' }), head, ...list.flatMap(({ e, i }) => {
+      const show = L.isShow(e), on = !!Number(e.enabled), runs = L.seasons(e, first, total), name = show ? e.playlist : e.command, go = () => { if (dragged) return; if (show) { if (!item || item.i !== i) pick(i); } else say('sched-note', name + ' is an FPP command. Change it on the regular FPP site.'); };
+      const label = el('button', { type: 'button', className: 'lane-name', onclick: go }, el('b', { textContent: name }), el('small', { textContent: !on ? 'Turned off' : show ? cap(L.timeText(e.startTime, e.startTimeOffset)) + ' to ' + L.timeText(e.endTime, e.endTimeOffset) : L.timeText(e.startTime, e.startTimeOffset) }));
+      label.setAttribute('aria-label', (show ? L.sentence(e) : name) + ' ' + L.dateText(e) + (on ? '' : ', turned off'));
+      const lane = el('div', { className: 'lane' }, ...(runs || [{ from: 0, to: total }]).map(r => {
+        const bar = el('div', { className: 'bar' + (on && runs ? '' : ' off'), title: L.dateText(e), onclick: go }); bar.style.left = pct(r.from); bar.style.width = pct(r.to - r.from);
+        if (show && runs) for (const [side, which] of [['a', 'startDate'], ['b', 'endDate']]) {
+          if ((side === 'a' && r.from === 0) || (side === 'b' && r.to === total)) continue;
+          const grip = el('u', { className: side });
+          grip.addEventListener('pointerdown', ev => {
+            if (ev.button) return; ev.preventDefault(); ev.stopPropagation(); const box = lane.getBoundingClientRect(); drag = {}; let started = false; const x0 = ev.clientX;
+            follow(m => {
+              if (!started) { if (Math.abs(m.clientX - x0) < 4) return; started = dragged = true; if (!item || item.i !== i) pick(i, true); }
+              const n = Math.max(0, Math.min(total - 1, side === 'a' ? Math.round((m.clientX - box.left) / box.width * total) : Math.round((m.clientX - box.left) / box.width * total) - 1)), limit = side === 'a' ? Math.min(n, r.to - 1) : Math.max(n, r.from), day = L.dayName(midnight(first, limit));
+              item.e[which] = L.yearly(item.e) ? '0000' + day.slice(4) : day; draw(); drawForm();
+            }, () => { if (started) { draw(); drawForm(); } });
+          });
+          bar.append(grip);
+        }
+        return bar;
+      }), ...(runs && runs.length ? [] : [el('em', { textContent: runs ? (L.over(e, L.dayName(now)) ? 'Over since ' : 'Runs ') + L.dateText(e) : L.dateText(e) })]));
+      if (here > -7 && here < total) { const w = el('span', { className: 'here' }); w.style.left = pct(Math.max(0, here)); w.style.width = pct(7); lane.append(w); }
+      for (const n of [label, lane]) n.style.setProperty('--c', show ? colorOf(name) : '#A9B8C4');
+      return [label, lane];
+    }), ...(list.length ? [] : [el('p', { className: 'soft', textContent: 'Nothing is scheduled yet.' })]));
+  }
+  const cap = s => s[0].toUpperCase() + s.slice(1);
+
+  // ---- Editing one entry ----
+  function pick(i, quiet) { if (sched && L.isShow(sched[i] || {})) begin(i, copy(sched[i]), quiet); }
+  function begin(i, e, quiet) { item = { i, e, wins: '' }; drawn = ''; say('sched-note'); $('sched-edit').hidden = false; drawForm(); if (!drag) draw(); if (!quiet && innerWidth <= 900) $('sched-edit').scrollIntoView({ block: 'start', behavior: 'smooth' }); }
+  function close() { item = null; drawn = ''; $('sched-edit').hidden = true; H.unpicture($('ed-preview')); draw(); }
+  function preview() { const p = item && shows[item.e.playlist]; H.picture($('ed-preview'), p ? H.moments(p) : []); }
+  let drawn = '';
+  function drawForm() {
+    const e = item.e, box = $('ed-form'), select = (value, options, work) => el('select', { onchange: ev => work(ev.target.value) }, ...options.map(([v, t]) => el('option', { value: v, textContent: t, selected: String(v) === String(value) })));
+    const label = (t, ...kids) => el('label', {}, el('span', { className: 'label', textContent: t }), ...kids), days = L.daysOf(e.day), set = (k, v) => { e[k] = v; redraw(); };
+    const line = el('p', { style: 'font-size:18px;font-weight:600', textContent: L.sentence(e) }), note = el('p', { className: 'say', id: 'ed-note' }); note.setAttribute('aria-live', 'polite');
+    const refresh = () => { line.textContent = L.sentence(e); draw(); if (drawn !== e.playlist) { drawn = e.playlist; preview(); } }, redraw = () => { drawForm(); draw(); };
+    const time = (which, title) => {
+      const t = L.normTime(e[which]), tied = !!L.SUN[t], off = which + 'Offset', put = v => { e[which] = v; refresh(); };
+      const kind = select(tied ? t : 'time', [['time', 'At a set time'], ...Object.entries(L.SUN).map(([k, v]) => [k, cap(v)])], v => { e[which] = v === 'time' ? (which === 'startTime' ? '17:00:00' : '23:00:00') : v; e[off] = 0; redraw(); });
+      const value = tied ? el('input', { type: 'number', min: -120, max: 120, step: 5, value: Number(e[off]) || 0, onchange: ev => { e[off] = Math.round(Number(ev.target.value) || 0); refresh(); } })
+        : el('input', { type: 'time', value: /^24:/.test(t) ? '00:00' : t.slice(0, 5), onchange: ev => { const v = ev.target.value; if (v) put(which === 'endTime' && v === '00:00' ? '24:00:00' : v + ':00'); } });
+      return el('div', { className: 'two' }, label(title, kind), label(tied ? 'Minutes after' : 'Time', value));
+    };
+    const date = (which, title) => { const v = e[which], fixed = !L.isDate(v); return label(title, fixed && v ? el('div', { className: 'row' }, el('b', { textContent: v }), el('button', { type: 'button', textContent: 'Use a date', onclick: () => { const d = L.dayName(new Date()); e[which + 'Offset'] = 0; set(which, L.yearly(e) ? '0000' + d.slice(4) : d); } })) : el('input', { type: 'date', value: String(v || '').replace(/^0000/, new Date().getFullYear()), onchange: ev => { const d = ev.target.value; if (d) { e[which] = every.checked ? '0000' + d.slice(4) : d; refresh(); } } })); };
+    const every = el('input', { type: 'checkbox', checked: L.yearly(e), onchange: ev => { const y = new Date().getFullYear(), wrap = e.startDate.slice(5) > e.endDate.slice(5), early = wrap && L.dayName(new Date()).slice(5) <= e.endDate.slice(5); for (const k of ['startDate', 'endDate']) e[k] = (ev.target.checked ? '0000' : String(y - (early ? 1 : 0) + (wrap && k === 'endDate' ? 1 : 0))) + e[k].slice(4); redraw(); } });
+    const names = playlists.includes(e.playlist) || !e.playlist ? playlists : [e.playlist, ...playlists];
+    const dayBox = days ? el('div', { className: 'days' }, ...L.DAY.map((n, d) => { const b = el('button', { type: 'button', textContent: n.slice(0, 2), onclick: () => set('day', L.dayCode(days.includes(d) ? days.filter(x => x !== d) : [...days, d])) }); b.setAttribute('aria-label', n); b.setAttribute('aria-pressed', String(days.includes(d))); return b; }))
+      : el('div', { className: 'row' }, el('span', { textContent: 'Plays ' + L.dayText(e.day) }), el('button', { type: 'button', textContent: 'Pick weekdays', onclick: () => set('day', 7) }));
+    const saveIt = el('button', { type: 'button', className: 'main grow', textContent: 'Save to FPP', onclick: () => busy(saveIt, async () => {
+      const bad = L.entryProblem(e); if (bad) { note.textContent = bad; return; }
+      const next = copy(sched); if (item.i < 0) next.push(e); else next[item.i] = e;
+      if (item.wins) { const at = next.indexOf(e); next.splice(at, 1); if (item.wins === 'yes') next.unshift(e); else next.push(e); }
+      try { const late = await save(next); say('sched-note', 'Saved. ' + L.sentence(e) + late); close(); } catch (x) { if (item) note.textContent = 'Not saved. ' + x.message; else { say('sched-note', 'Not saved. ' + x.message); close(); } }
+    }) });
+    const gone = el('button', { type: 'button', textContent: 'Remove' }), cancel = el('button', { type: 'button', textContent: 'Cancel', onclick: close });
+    twice(gone, () => true, 'Really remove it?', async () => { try { const next = copy(sched); next.splice(item.i, 1); await save(next); close(); say('sched-note', 'Removed from the schedule. The show itself is still there.'); } catch (x) { say('sched-note', 'Not removed. ' + x.message); if (!item) close(); } });
+    // Stopping right away would skip the show's last step, so it is only offered where it is already set.
+    const stops = [[0, 'Finish the current look'], [2, 'Finish the whole show'], ...(Number(e.stopType) === 1 ? [[1, 'Stop right away']] : [])];
+    const more = el('details', { open: !!item.more, ontoggle: ev => { item && (item.more = ev.target.open); } }, el('summary', { textContent: 'More' }), el('div', { className: 'pad', style: 'padding:12px 0 0' },
+      label('When time is up', select(Number(e.stopType) || 0, stops, v => { e.stopType = +v; })),
+      label('While it’s on', select(Number(e.repeat) || 0, [[1, 'Repeat until the end time'], [0, 'Play once'], ...(Number(e.repeat) > 1 ? [[e.repeat, 'Start again every ' + Number(e.repeat) / 100 + ' minutes']] : [])], v => { e.repeat = +v; })),
+      ...(sched.length + (item.i < 0 ? 1 : 0) > 1 ? [label('If it overlaps another show', select(item.wins, [['', 'Keep FPP’s order'], ['yes', 'This one plays'], ['no', 'The other one plays']], v => { item.wins = v; }))] : []),
+      el('label', { className: 'check' }, el('input', { type: 'checkbox', checked: !!Number(e.enabled), onchange: ev => { e.enabled = ev.target.checked ? 1 : 0; draw(); } }), 'Turned on')));
+    box.replaceChildren(line, label('Show', select(e.playlist, names.map(n => [n, n]), v => { e.playlist = v; e.sequence = 0; refresh(); })), el('div', {}, el('span', { className: 'label', textContent: 'Days' }), dayBox), time('startTime', 'Starts'), time('endTime', 'Ends'),
+      el('div', { className: 'two' }, date('startDate', 'First day'), date('endDate', 'Last day')), ...(L.isDate(e.startDate) && L.isDate(e.endDate) ? [el('label', { className: 'check' }, every, 'Every year')] : []), more, note, el('div', { className: 'row' }, saveIt, cancel, ...(item.i < 0 ? [] : [gone])));
+    if (drawn !== e.playlist) { drawn = e.playlist; preview(); }
+  }
+
+  const go = async n => { week = n; fromFpp = null; draw(); await fetchWeek(); draw(); };
+  $('week-back').onclick = () => go(week - 1); $('week-next').onclick = () => go(week + 1); $('week-now').onclick = () => go(0);
+  let size = phone(); addEventListener('resize', () => { if (size !== phone()) { size = phone(); if (S.view === 'schedule') draw(); } });
+  return { open };
+};

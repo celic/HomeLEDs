@@ -1,7 +1,7 @@
 <?php
 // Removes this plugin's light groups, live view and layout file through FPP's own API.
 $base = getenv('WINDOW_LIGHTS_API') ?: 'http://localhost/api/';
-$plugin = basename(dirname(__DIR__));
+$plugin = basename(dirname(__DIR__, 2)); // the folder FPP installed the repository into
 
 function call($path, $method = 'GET', $body = null)
 {

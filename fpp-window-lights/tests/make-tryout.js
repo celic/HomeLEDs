@@ -3,7 +3,7 @@ const fs = require('fs'), path = require('path'), C = require('../app/core.js'),
 require('../app/engine.js');
 (async () => {
   const app = path.join(__dirname, '../app/'), out = process.argv[2]; fs.mkdirSync(out, { recursive: true });
-  for (const f of ['app.css', 'core.js', 'engine.js', 'shows.js', 'screens.js', 'app.js']) fs.copyFileSync(app + f, path.join(out, f));
+  for (const f of ['app.css', 'core.js', 'engine.js', 'shows.js', 'schedule.js', 'screens.js', 'app.js']) fs.copyFileSync(app + f, path.join(out, f));
   fs.copyFileSync(path.join(__dirname, 'sample.js'), path.join(out, 'sample.js'));
   const wasm = fs.readFileSync(app + 'effects.wasm'), state = await sampleState();
   fs.writeFileSync(path.join(out, 'effects.js'), `/* FPP 10.6 WLED effect code as WebAssembly (EUPL v1.2 or later, parts LGPL v2.1) */
@@ -24,7 +24,7 @@ require('../app/engine.js');
 </head>
 <body>
 ${fs.readFileSync(app + 'body.html', 'utf8')}<script src="effects.js"></script>
-${['core', 'engine', 'shows', 'sample', 'screens', 'app'].map(f => `<script src="${f}.js"></script>`).join('\n')}
+${['core', 'engine', 'shows', 'sample', 'schedule', 'screens', 'app'].map(f => `<script src="${f}.js"></script>`).join('\n')}
 </body>
 </html>
 `);

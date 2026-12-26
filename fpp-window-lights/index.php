@@ -1,7 +1,7 @@
 <?php
-$plugin = basename(__DIR__);
+$plugin = basename(dirname(__DIR__)); // the folder FPP installed the repository into
 $file = function ($name) use ($plugin) {
-    return 'plugin.php?plugin=' . rawurlencode($plugin) . '&nopage=1&file=app/' . $name;
+    return 'plugin.php?plugin=' . rawurlencode($plugin) . '&nopage=1&file=' . basename(__DIR__) . '/app/' . $name;
 };
 ?>
 <!doctype html>
@@ -23,6 +23,7 @@ window.WINDOW_LIGHTS = {
 <script src="<?= $file('core.js') ?>"></script>
 <script src="<?= $file('engine.js') ?>"></script>
 <script src="<?= $file('shows.js') ?>"></script>
+<script src="<?= $file('schedule.js') ?>"></script>
 <script src="<?= $file('screens.js') ?>"></script>
 <script src="<?= $file('app.js') ?>"></script>
 </body>
