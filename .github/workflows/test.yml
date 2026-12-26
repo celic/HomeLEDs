@@ -1,0 +1,58 @@
+# Runs every test on each push to main. Only when they all pass is the "release" branch updated,
+# and that is the branch FPP installs and updates the plugin from (see pluginInfo.json).
+name: Test and release
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency: # one at a time, so releases stay in order
+  group: test-${{ github.ref }}
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04 # comes with Node 22, PHP and Chrome
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: fpp-window-lights
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the test tools
+        run: npm ci --ignore-scripts
+      - name: Check the PHP files
+        run: for f in index.php scripts/remove.php ../menu.inc; do php -l "$f"; done
+      - name: Unit tests
+        run: npm run unit
+      - name: Integration tests on the example site
+        run: npm run integration
+        env:
+          SHOTS: ${{ runner.temp }}/pictures
+      - name: Keep pictures of the pages
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: pictures
+          path: ${{ runner.temp }}/pictures
+          if-no-files-found: ignore
+          retention-days: 14
+
+  release:
+    needs: test # skipped when any test fails
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write # to update the release branch
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Update the release branch
+        run: bash .github/release.sh

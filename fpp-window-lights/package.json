@@ -1,0 +1,13 @@
+{
+  "name": "fpp-window-lights",
+  "private": true,
+  "description": "Test tools only. The plugin itself needs no packages.",
+  "scripts": {
+    "test": "npm run unit && npm run integration",
+    "unit": "node --test \"tests/*.test.js\"",
+    "integration": "node --test \"tests/integration/*.test.js\""
+  },
+  "devDependencies": {
+    "puppeteer-core": "26.3.0"
+  }
+}

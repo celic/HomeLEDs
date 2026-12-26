@@ -23,6 +23,7 @@ window.WINDOW_LIGHTS = {
 <script src="<?= $file('core.js') ?>"></script>
 <script src="<?= $file('engine.js') ?>"></script>
 <script src="<?= $file('shows.js') ?>"></script>
+<script src="<?= $file('calendar.js') ?>"></script>
 <script src="<?= $file('schedule.js') ?>"></script>
 <script src="<?= $file('screens.js') ?>"></script>
 <script src="<?= $file('app.js') ?>"></script>

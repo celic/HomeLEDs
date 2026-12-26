@@ -1,4 +1,4 @@
-// node --test tests/*.test.js
+// npm run unit
 const test = require('node:test'), assert = require('node:assert');
 const C = require('../app/core.js'), L = require('../app/shows.js'), { full } = require('./sample-state.js');
 const wiring = C.parseWiring(C.DEFAULT_WIRING), copy = v => JSON.parse(JSON.stringify(v));

@@ -58,14 +58,15 @@
 </main>
 
 <main id="schedule" hidden>
-<div class="row"><h2 class="grow" id="week-name"></h2><button type="button" id="week-back" aria-label="Earlier week">‹</button><button type="button" id="week-now">This week</button><button type="button" id="week-next" aria-label="Later week">›</button></div>
+<div class="row"><h2 class="grow" id="cal-name"></h2><div class="opts" id="cal-view" role="group" aria-label="Calendar view"><button type="button" data-v="week" aria-pressed="true">Week</button><button type="button" data-v="month" aria-pressed="false">Month</button></div><button type="button" id="cal-back" aria-label="Earlier week">‹</button><button type="button" id="cal-now">This week</button><button type="button" id="cal-next" aria-label="Later week">›</button></div>
 <p class="say" id="sched-note" aria-live="polite"></p>
 <div class="sched">
 <div class="panel cal">
 <div id="tray" role="group" aria-label="Your shows"></div>
 <div id="day-pills" role="group" aria-label="Day"></div>
 <div id="week" aria-label="Week calendar" role="group"></div>
-<p class="soft" id="week-note"></p>
+<div id="month" aria-label="Month calendar" role="group" hidden></div>
+<p class="soft" id="cal-note"></p>
 </div>
 <section class="panel" id="sched-edit" aria-label="Edit scheduled show" hidden>
 <canvas id="ed-preview" width="960" height="400" role="img" aria-label="Preview of this show on the windows"></canvas>

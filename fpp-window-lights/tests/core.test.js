@@ -1,4 +1,4 @@
-// node --test tests/core.test.js
+// npm run unit
 const test = require('node:test'), assert = require('node:assert'), fs = require('fs'), path = require('path');
 const C = require('../app/core.js'); require('../app/engine.js');
 const wiring = C.parseWiring(C.DEFAULT_WIRING), led = C.ledFinder(wiring);

@@ -18,6 +18,6 @@
 		"other": "none"
 	},
 	"versions": [
-		{ "minFPPVersion": "10.6", "maxFPPVersion": "0", "branch": "main", "sha": "" }
+		{ "minFPPVersion": "10.6", "maxFPPVersion": "0", "branch": "release", "sha": "" }
 	]
 }
