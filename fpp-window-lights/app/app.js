@@ -85,7 +85,7 @@
   }
   function refreshStage() { stageRun = makeRunner(S.fx, valuesOf(S.fx)); t0 = performance.now(); if (!$('motion').checked) paint($('stage'), settle(stageRun), { nums: false }); }
   function refreshCards() { cards.forEach(c => { c.run = null; }); if (!$('motion').checked) shown.forEach(c => drawCard(c, performance.now())); }
-  const seen = new IntersectionObserver(list => { for (const e of list) { const c = cards.find(x => x.cv === e.target); if (!c) continue; if (e.isIntersecting) { shown.add(c); if (!$('motion').checked) drawCard(c, performance.now()); } else { shown.delete(c); c.run = null; } } }, { rootMargin: '80px' });
+  const seen = new IntersectionObserver(list => { for (const e of list) { const c = cards.find(x => x.cv === e.target); if (!c) continue; if (e.isIntersecting) { shown.add(c); if (!$('motion').checked) drawCard(c, performance.now()); } else { shown.delete(c); c.run = null; } } }, { root: $('cards'), rootMargin: '80px' });
 
   let lastStage = 0, lastCards = 0;
   function tick(now) {
@@ -148,7 +148,13 @@
     cards = effects.map(fx => { const cv = el('canvas', { width: 380, height: 158 }); cv.setAttribute('aria-hidden', 'true'); return { fx, cv, el: el('button', { type: 'button', title: fx.label, onclick: () => { choose(fx); if (innerWidth <= 900) $('stage').scrollIntoView({ block: 'start' }); } }, cv, el('span', { textContent: (fx.music ? '♪ ' : '') + fx.label })) }; });
     $('cards').replaceChildren(...cards.map(c => c.el)); cards.forEach(c => seen.observe(c.cv));
   }
-  $('find').oninput = filter;
+  // Brings the chosen effect into view inside the list, without moving the page.
+  function findChosen() {
+    const list = $('cards'), c = cards.find(x => x.fx === S.fx); if (!c || c.el.hidden) return;
+    const l = list.getBoundingClientRect(), r = c.el.getBoundingClientRect();
+    if (r.top < l.top || r.bottom > l.bottom) list.scrollTop += r.top - l.top - (l.height - r.height) / 2;
+  }
+  $('find').oninput = () => { filter(); $('cards').scrollTop = 0; };
   $('motion').onchange = e => { store.set('motion', e.target.checked); refreshStage(); refreshCards(); };
   $('reset').onclick = () => { delete S.values[S.fx.fpp]; store.set('values', S.values); choose(S.fx); const c = cards.find(x => x.fx === S.fx); if (c) { c.run = null; if (!$('motion').checked && shown.has(c)) drawCard(c, performance.now()); } };
 
@@ -218,18 +224,22 @@
     await savePlayed(null);
     return 'All window lights are off.' + (show ? ' ' + show + ' was stopped. Its schedule or the regular FPP site can start it again.' : '');
   }
+  // One at a time, in the order they were pressed, so “All lights off” also ends a look that is still starting. A player that hangs holds up the next one for 5 seconds at most.
+  let before = Promise.resolve();
+  const inTurn = work => (...a) => { const mine = Promise.race([before, new Promise(r => setTimeout(r, 5000))]).catch(() => {}).then(() => work(...a)); before = mine; return mine; };
+  const playNow = inTurn(play), showNow = inTurn(startShow), backNow = inTurn(returnToShow), offNow = inTurn(allOff);
   const busy = async (button, work) => { button.disabled = true; try { await work(); } finally { button.disabled = false; } };
   $('play').onclick = e => {
     if (demo) return note('This copy isn’t connected to your player, so nothing was sent.');
     return busy(e.target, async () => {
-      try { const more = await play(currentLook()); note(S.fx.label + ' is playing on ' + (S.fx.strips ? 'all windows' : regionName()) + '.' + more); }
+      try { const more = await playNow(currentLook()); note(S.fx.label + ' is playing on ' + (S.fx.strips ? 'all windows' : regionName()) + '.' + more); }
       catch (x) { note('Not played. ' + x.message); }
       status();
     });
   };
-  const back = e => busy(e.target, async () => { let t; try { t = await returnToShow(); } catch (x) { t = 'FPP did not answer: ' + x.message; } note(t); $('now-sub').textContent = t; setTimeout(status, 700); });
+  const back = e => busy(e.target, async () => { let t; try { t = await backNow(); } catch (x) { t = 'FPP did not answer: ' + x.message; } note(t); $('now-sub').textContent = t; setTimeout(status, 700); });
   $('back').onclick = back; $('back2').onclick = back;
-  $('off').onclick = e => busy(e.target, async () => { let t; try { t = await allOff(); } catch (x) { t = 'FPP did not answer: ' + x.message; } note(t); $('now-sub').textContent = t; setTimeout(status, 700); });
+  $('off').onclick = e => busy(e.target, async () => { let t; try { t = await offNow(); } catch (x) { t = 'FPP did not answer: ' + x.message; } note(t); $('now-sub').textContent = t; setTimeout(status, 700); });
 
   // ---- Windows screen ----
   let frame = null, frameAt = 0, layout = null, stream = null, liveWhy = '';
@@ -343,6 +353,7 @@
     S.view = view;
     for (const v of VIEWS) $(v).hidden = v !== view;
     for (const b of document.querySelectorAll('nav button')) b.setAttribute('aria-pressed', String(b.dataset.view === view));
+    document.body.classList.toggle('fixed', view === 'effects'); if (view === 'effects') findChosen();
     if (view === 'windows') { drawLive(); openLive().then(status); } else closeLive();
     if (view === 'setup') { drawCheck(); findString(); }
     screens.opened(view);
@@ -364,7 +375,7 @@
       $('start').value = startChannel; if (added) $('install').textContent = 'Update the windows';
     } catch { $('player').textContent = 'Player not answering'; }
   }
-  const screens = window.WindowScreens({ $, el, api, S, store, demo, busy, paint, settle, makeRunner, layersRunner, setLook, currentLook, play, startShow, onWindows, notice, status, command,
+  const screens = window.WindowScreens({ $, el, api, S, store, demo, busy, paint, settle, makeRunner, layersRunner, setLook, currentLook, play: playNow, startShow: showNow, onWindows, notice, status, command,
     show: v => show(v), groups: () => groups, startChannel: () => startChannel, effects: () => effects, palettes: () => palettes });
   const first = location.hash.slice(1);
   show(VIEWS.includes(first) && !(demo && first === 'setup') ? first : 'effects');

@@ -134,16 +134,48 @@ window.WindowScreens = function (X) {
     const look = L.rowLook(row, X.groups(), X.effects()), scene = look && L.SCENES.find(s => { const k = L.sceneLook(s, X.effects(), X.palettes()); return k && k.fx === look.fx && k.win === look.win && k.row === look.row && k.how === look.how && Object.keys(k.values).every(r => r === 'brightness' || String(k.values[r]) === String(look.values[r])); });
     const shown = row.entries.filter(L.isLook), raw = shown.map(e => String((e.args || [])[2] || '')).find(t => /^WLED/.test(t)), e = row.entries[0];
     const title = row.kind === 'off' ? 'Lights off' : row.kind === 'wait' ? 'Wait' : row.kind === 'other' ? (e.type === 'command' ? e.command : e.sequenceName || e.mediaName || e.name || e.type) : scene ? scene.name : look ? look.fx.label : raw ? raw.replace(/^WLED♪? - /, '') : 'Colors';
-    const where = look && !look.fx.strips && !scene ? { all: 'All windows', 0: 'Left window', 1: 'Middle window', 2: 'Right window' }[look.win] + ({ both: '', t: ', top', b: ', bottom' })[look.row] : row.kind === 'other' ? 'Kept as it is. Change it on the regular FPP site.' : row.entries.every(L.isOn) ? '' : 'Partly switched off in FPP';
+    const where = look && !look.fx.strips && !scene ? { all: 'All windows', 0: 'Left window', 1: 'Middle window', 2: 'Right window' }[look.win] + ({ both: '', t: ', top', b: ', bottom' })[look.row] : '';
     const replace = (from, count, items) => { steps.splice(from, count, ...items); changed(); drawEdit(); };
-    const swap = d => { const a = rows[Math.min(i, i + d)], b = rows[Math.max(i, i + d)]; replace(a.from, b.to - a.from, [...b.entries, ...a.entries]); };
+    const move = to => { ed.show[key] = L.moveRow(steps, i, to); changed(); drawEdit(); };
     const button = (text, label, work, off) => { const b = el('button', { type: 'button', textContent: text, disabled: !!off, onclick: work }); b.setAttribute('aria-label', label + ' ' + title); return b; };
     const stay = row.wait && el('label', { className: 'stay' }, row.kind === 'wait' ? 'For' : 'Stays for', el('input', { type: 'number', min: 1, step: 1, value: row.wait.duration, onchange: ev => { row.wait.duration = Math.max(1, Number(ev.target.value) || 1); ev.target.value = row.wait.duration; changed(); } }), 'seconds');
     // The step that ends the show can't be taken out, or the lights would stay on.
     const fixed = key === 'leadOut' && row.kind === 'off' && L.leavesOn({ ...ed.show, leadOut: steps.filter(s => !row.entries.includes(s)) }, models());
-    return el('div', { className: 'panel look' }, row.kind === 'look' ? canvas([{ layers: now.layers() }]) : el('div', { className: 'blank', textContent: row.kind === 'off' ? 'Off' : row.kind === 'wait' ? 'No change' : 'No preview' }),
-      el('div', {}, el('b', { textContent: title }), ...(where ? [el('p', { className: 'soft', textContent: where })] : []), ...(stay ? [stay] : [])),
-      fixed ? el('span') : el('div', { className: 'row' }, ...(look ? [button('Change', 'Change', () => pick({ key, row, look, title }))] : []), button('↑', 'Move up', () => swap(-1), i === 0), button('↓', 'Move down', () => swap(1), i === rows.length - 1), button('Remove', 'Remove', () => replace(row.from, row.to - row.from, []))));
+    const why = fixed ? 'Always here, so the lights don’t stay on after the show.' : L.whyNot(row, X.groups(), X.effects());
+    const canMove = !fixed && rows.length > 1, grip = el('span', { className: 'handle', textContent: canMove ? '⠿' : '', title: canMove ? 'Drag to change the order' : '' }); grip.setAttribute('aria-hidden', 'true');
+    const box = el('div', { className: 'panel look' + (canMove ? ' moves' : '') }, grip, row.kind === 'look' ? canvas([{ layers: now.layers() }]) : el('div', { className: 'blank', textContent: row.kind === 'off' ? 'Off' : row.kind === 'wait' ? 'No change' : 'No preview' }),
+      el('div', {}, el('b', { textContent: title }), ...(where ? [el('p', { className: 'soft', textContent: where })] : []), ...(why ? [el('p', { className: 'soft', textContent: fixed ? why : 'Can’t be changed here: ' + why })] : []), ...(stay ? [stay] : [])),
+      fixed ? el('span') : el('div', { className: 'row' }, ...(look ? [button('Change', 'Change', () => pick({ key, row, look, title }))] : []), button('↑', 'Move up', () => move(i - 1), i === 0), button('↓', 'Move down', () => move(i + 1), i === rows.length - 1), button('Remove', 'Remove', () => replace(row.from, row.to - row.from, []))));
+    if (canMove) dragRow(box, grip, i, move);
+    return box;
+  }
+
+  // Dragging a row to another place in its list. With a mouse, take it anywhere; with a finger, by its handle, so a swipe still scrolls the page.
+  function dragRow(box, grip, from, move) {
+    box.onpointerdown = down => {
+      if (down.button || !down.isPrimary || down.target.closest('button,input') || (down.pointerType !== 'mouse' && down.target !== grip)) return;
+      const all = [...box.parentNode.querySelectorAll(':scope>.look')], boxes = all.map(r => ({ top: r.offsetTop, height: r.offsetHeight })), gap = all.length > 1 ? boxes[1].top - boxes[0].top - boxes[0].height : 0, start = scrollY;
+      let y = down.clientY, to = from, held = false, timer = 0;
+      const place = () => {
+        const by = Math.max(boxes[0].top - boxes[from].top, Math.min(boxes[boxes.length - 1].top + boxes[boxes.length - 1].height - boxes[from].top - boxes[from].height, y - down.clientY + scrollY - start));
+        to = L.dropAt(boxes, from, by); box.style.transform = 'translateY(' + by + 'px)';
+        all.forEach((r, i) => { if (r !== box) r.style.transform = i > from && i <= to ? 'translateY(' + -(boxes[from].height + gap) + 'px)' : i < from && i >= to ? 'translateY(' + (boxes[from].height + gap) + 'px)' : ''; });
+      };
+      // Near the top or bottom of the window the page scrolls along.
+      const roll = () => { timer = requestAnimationFrame(roll); const d = y < 60 ? y - 60 : y > innerHeight - 60 ? y - innerHeight + 60 : 0; if (d) { const at = scrollY; scrollBy(0, Math.max(-14, Math.min(14, d / 4))); if (scrollY !== at) place(); } };
+      const onMove = e => {
+        if (e.pointerId !== down.pointerId) return;
+        y = e.clientY; if (!held) { if (Math.abs(y - down.clientY) < 6) return; held = true; box.classList.add('held'); box.parentNode.classList.add('sorting'); roll(); }
+        e.preventDefault(); place();
+      };
+      const end = keep => {
+        cancelAnimationFrame(timer); for (const [n, f] of heard) removeEventListener(n, f, true);
+        box.classList.remove('held'); if (box.parentNode) box.parentNode.classList.remove('sorting'); all.forEach(r => { r.style.transform = ''; });
+        if (keep && held && to !== from && box.isConnected) move(to);
+      };
+      const heard = [['pointermove', onMove], ['pointerup', e => { if (e.pointerId === down.pointerId) end(true); }], ['pointercancel', () => end(false)], ['blur', e => { if (e.target === window) end(false); }], ['keydown', e => { if (e.key === 'Escape') end(false); }]];
+      for (const [n, f] of heard) addEventListener(n, f, true);
+    };
   }
   // Choosing a look happens on the Effects screen, with its previews and settings.
   let picking = null;

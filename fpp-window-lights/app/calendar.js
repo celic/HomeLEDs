@@ -24,7 +24,9 @@
     const days = page(date, 'week'), short = d => d.toLocaleDateString('en-US', { month: 'long', day: 'numeric' }); return short(days[0]) + ' to ' + short(days[6]);
   }
 
-  // What plays on these days: [{ id, e, d, a, b, skipped }], where d counts days from the first and a and b are minutes after that day's midnight.
+  // What plays on these days: [{ id, e, d, a, b, day, shift, skipped }], where d counts days from the first and a and b are minutes after that day's midnight.
+  // Lights are for the night, so a day runs from noon to noon: what plays in the early morning belongs to the evening before, at minutes past 1440.
+  // day is the one it is set for in FPP, and shift is how many minutes were added.
   // fpp is FPP's own list for the same days, if it has sent one. draft { i, e } is an entry being edited, with i = -1 for a new one.
   function plan(schedule, days, { sunOf, fpp, draft }) {
     const out = [], list = schedule.map((e, id) => ({ e, id }));
@@ -34,16 +36,20 @@
       if (fpp && !mine) {
         for (const t of fpp.filter(x => x.id === id)) { const s = new Date(t.startTime * 1000), a = s.getHours() * 60 + s.getMinutes(); out.push({ id, e: now, d: apart(days[0], s), a, b: a + (t.endTime - t.startTime) / 60 }); }
       } else if (mine || Number(e.enabled)) {
-        // One day early, for a show that runs past midnight into the first day.
-        for (let d = -1; d < days.length; d++) { const day = add(days[0], d); if (L.plays(now, day)) { const s = L.span(now, sunOf(day)); out.push({ id, e: now, d, a: s.a, b: L.isShow(now) ? s.b : s.a }); } }
+        // One day more on both sides, for what is skipped on the first day and the early morning after the last.
+        for (let d = -1; d <= days.length; d++) { const day = add(days[0], d); if (L.plays(now, day)) { const s = L.span(now, sunOf(day)); out.push({ id, e: now, d, a: s.a, b: L.isShow(now) ? s.b : s.a }); } }
       }
     }
     // The show higher in FPP's list wins; one that would start while it plays is skipped.
     const rank = b => b.id < 0 ? schedule.length : b.id, at = b => b.d * 1440;
     for (const b of out) b.skipped = L.isShow(b.e) && out.some(o => L.isShow(o.e) && Number(o.e.enabled) && rank(o) < rank(b) && at(o) + o.a <= at(b) + b.a && at(o) + o.b > at(b) + b.a);
+    for (const b of out) { b.day = b.d; b.shift = b.a < 720 && b.b <= 720 ? 1440 : 0; if (b.shift) { b.d--; b.a += 1440; b.b += 1440; } }
     return out.filter(b => b.d >= 0 && b.d < days.length).sort((x, y) => x.d - y.d || x.a - y.a || rank(x) - rank(y));
   }
 
-  const api = { page, step, isNow, title, plan, apart };
+  // The one that stands for a day: the longest that really plays.
+  const lead = list => list.slice().sort((x, y) => x.skipped - y.skipped || L.isShow(y.e) - L.isShow(x.e) || (y.b - y.a) - (x.b - x.a))[0] || null;
+
+  const api = { page, step, isNow, title, plan, lead, apart };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Calendar = api;
 })(this);

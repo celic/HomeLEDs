@@ -148,6 +148,36 @@
     return ROWS.every(r => values[r]) ? { fx: STRIPS, values, win: 'all', row: 'both', how: 'across' } : null;
   }
 
+  // Why a row can't be changed on this page, in plain words. Empty when it can. A wait has its own field.
+  function whyNot(row, groups, effects) {
+    if (row.kind === 'wait' || rowLook(row, groups, effects)) return '';
+    const e = row.entries[0], q = t => '“' + t + '”';
+    if (row.kind === 'off') return 'it only turns lights off, so there is nothing to choose.';
+    if (row.kind === 'other') return (e.type === 'command' ? 'it runs the FPP command ' + q(e.command) : e.sequenceName ? 'it plays a recorded light sequence' : e.mediaName ? 'it plays music or video' : 'it is an FPP step of the kind ' + q(e.type)) + ', and this page only changes light effects and colors. Use the regular FPP site.';
+    if (!row.entries.every(isOn)) return 'part of it is switched off in FPP. Switch that on in the regular FPP site first.';
+    const parts = row.entries.filter(isLook), extra = parts.find(p => p.command === STATE || p.command === CLEAR), a = argsOf(parts[0]);
+    if (extra) return 'it uses the FPP command ' + q(extra.command) + ', which this page has no controls for. Use the regular FPP site.';
+    if (parts.length > 1 && parts.some(p => p.command === EFFECT)) return 'it runs ' + parts.length + ' light commands at the same time, and this page changes one effect at a time.';
+    if (parts[0].command === EFFECT) {
+      const fpp = a[2] || '';
+      if (!effects.some(f => f.fpp === fpp)) return 'this page has no effect called ' + q(fpp.replace(/^WLED♪? - /, '')) + '.';
+      if (a[1] !== 'Enabled') return 'it is set to ' + q(a[1]) + ' in FPP, so it mixes with other lights. This page only makes looks set to “Enabled”.';
+      if ((a[3] || 'Horizontal') !== 'Horizontal') return 'its direction is set to ' + q(a[3]) + ' in FPP. This page only uses “Horizontal”.';
+    } else if (parts.some(p => argsOf(p).length !== 3 || !/^#[0-9a-f]{6}$/i.test(argsOf(p)[2]))) return 'its color is saved in a form this page can’t read.';
+    const used = parts.flatMap(p => (argsOf(p)[0] || '').split(',')), known = Object.values(groups).map(g => g.name), other = used.find(n => !known.includes(n));
+    if (other !== undefined) return 'it plays on ' + q(other) + ', which is not one of the light groups this page uses.';
+    if (parts[0].command === FILL && parts.length > 1) return 'it colors only some of the rows, or some of them twice. This page colors all six.';
+    return 'it plays on ' + used.join(', ').replace(/, ([^,]*)$/, ' and $1') + ' together. This page plays on one window or all of them, with one row or both.';
+  }
+
+  // The steps with one row moved to another place, together with everything that belongs to it.
+  function moveRow(steps, from, to) { const list = rows(steps); list.splice(to, 0, ...list.splice(from, 1)); return list.flatMap(r => r.entries); }
+  // Where a row lands when it is dragged by this many pixels. boxes: the top and height of every row, before the drag.
+  function dropAt(boxes, from, by) {
+    const top = boxes[from].top + by, bottom = top + boxes[from].height, middle = b => b.top + b.height / 2;
+    return from + boxes.filter((b, i) => i > from && bottom > middle(b)).length - boxes.filter((b, i) => i < from && top < middle(b)).length;
+  }
+
   // ---- Schedule ----
   const MASK = 65536, BIT = [0x4000, 0x2000, 0x1000, 0x800, 0x400, 0x200, 0x100], DAY = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const CODES = { 7: [0, 1, 2, 3, 4, 5, 6], 8: [1, 2, 3, 4, 5], 9: [0, 6], 10: [1, 3, 5], 11: [2, 4], 12: [0, 1, 2, 3, 4], 13: [5, 6] };
@@ -249,7 +279,7 @@
     return '';
   }
 
-  const api = { ROWS, SOLID, STRIPS, SCENES, SUN, DAY, STOP, sceneLook, lookIds, lookCommands, cmd, wait, offStep, lookEntries, isLook, isOff, isOn, player, frames, leavesOn, rows, readArgs, rowLook,
+  const api = { ROWS, SOLID, STRIPS, SCENES, SUN, DAY, STOP, sceneLook, lookIds, lookCommands, cmd, wait, offStep, lookEntries, isLook, isOff, isOn, player, frames, leavesOn, rows, readArgs, rowLook, whyNot, moveRow, dropAt,
     daysOf, dayCode, dayText, normTime, clock, timeText, isDate, yearly, dateText, isShow, over, sentence, newEntry, entryProblem, sunTimes, span, moved, dayName, inSeason, plays, seasons, withEnd };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Shows = api;
 })(this);
