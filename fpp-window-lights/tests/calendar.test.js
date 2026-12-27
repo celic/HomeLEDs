@@ -49,9 +49,21 @@ test('the show higher in the list wins, and the one that would start during it i
   assert.deepEqual(run(entry('First'), entry('Second', late)), [['First', false], ['Second', true]]);
   assert.deepEqual(run(entry('Second', late), entry('First')), [['First', false], ['Second', false]], 'in time order, and an earlier start is not skipped');
 });
-test('a show that runs past midnight still covers the next morning, also from the page before', () => {
-  const list = K.plan([entry('Night', { day: 6, startTime: '23:00:00', endTime: '02:00:00' }), entry('Early', { day: 0, startTime: '01:00:00', endTime: '03:00:00' })], K.page(day(2026, 12, 20), 'week'), { sunOf });
-  assert.deepEqual(on(list, 0), [['Early', 60, 180, true]]); assert.deepEqual(on(list, 6), [['Night', 1380, 1560, false]]); assert.equal(list.length, 2);
+test('a day runs from noon to noon, so a night is never cut at midnight', () => {
+  const days = K.page(day(2026, 12, 20), 'week'), list = K.plan([entry('Night', { day: 6, startTime: '23:00:00', endTime: '02:00:00' }), entry('Early', { day: 0, startTime: '01:00:00', endTime: '03:00:00' })], days, { sunOf });
+  assert.deepEqual(on(list, 0), [], 'Sunday at 1 AM belongs to Saturday night, on the page before'); assert.deepEqual(on(list, 6), [['Night', 1380, 1560, false], ['Early', 1500, 1620, true]]); assert.equal(list.length, 2);
+  assert.deepEqual(list.map(o => [o.day, o.shift]), [[6, 0], [7, 1440]], 'each still knows the weekday it is set for in FPP');
+});
+test('an evening and the early morning after it, saved as two entries, are one night', () => {
+  const list = K.plan([entry('A', { startTime: '17:00:00', endTime: '24:00:00' }), entry('A', { startTime: '00:00:00', endTime: '02:00:00' })], K.page(day(2026, 12, 20), 'week'), { sunOf });
+  assert.deepEqual(on(list, 3), [['A', 1020, 1440, false], ['A', 1440, 1560, false]]);
+});
+test('a show that starts in the morning and plays past noon stays on its own day', () => {
+  assert.deepEqual(on(K.plan([entry('All day', { day: 2, startTime: '08:00:00', endTime: '20:00:00' })], K.page(day(2026, 12, 20), 'week'), { sunOf }), 2), [['All day', 480, 1200, false]]);
+});
+test('the one show that stands for a day is the longest that really plays', () => {
+  const list = K.plan([entry('Short', { endTime: '18:00:00' }), entry('Long', { startTime: '18:00:00', endTime: '01:00:00' }), entry('Skipped', { startTime: '19:00:00', endTime: '23:00:00' })], K.page(day(2026, 12, 20), 'week'), { sunOf }).filter(o => o.d === 1);
+  assert.equal(K.lead(list).e.playlist, 'Long'); assert.equal(K.lead(list.filter(o => o.skipped)).e.playlist, 'Skipped'); assert.equal(K.lead([]), null);
 });
 test('what FPP says it will play is used as it is', () => {
   const days = K.page(day(2026, 12, 26), 'week'), at = (d, h) => day(2026, 12, d).setHours(h) / 1000, e = entry('A', { startDate: 'Christmas', endDate: 'Christmas' });

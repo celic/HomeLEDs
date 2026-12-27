@@ -69,3 +69,32 @@ test('the step that ends a show is added once, last, and only where something is
   const quiet = S.playlists['Quiet evening'], done = L.withEnd(quiet, models); assert.equal(done.leadOut.length, 1); assert.deepEqual(done.leadOut[0], L.offStep(names)); assert.equal(quiet.leadOut.length, 0);
   assert.equal(L.withEnd(done, models), done); assert.equal(L.withEnd(S.playlists.Christmas, models), S.playlists.Christmas); const seq = { mainPlaylist: [{ type: 'sequence' }] }; assert.equal(L.withEnd(seq, models), seq);
 });
+
+test('a row moves to its new place with everything that belongs to it', () => {
+  const steps = L.SCENES.slice(0, 4).flatMap((s, n) => L.lookEntries(L.sceneLook(s, S.effects, S.palettes), groups, names, 10 + n)), rows = L.rows(steps), before = copy(steps); assert.equal(rows.length, 4);
+  const stays = list => L.rows(list).map(r => r.wait.duration);
+  assert.deepEqual(stays(L.moveRow(steps, 0, 2)), [11, 12, 10, 13]); assert.deepEqual(stays(L.moveRow(steps, 3, 0)), [13, 10, 11, 12]); assert.deepEqual(L.moveRow(steps, 1, 1), before);
+  assert.deepEqual(L.rows(L.moveRow(steps, 0, 3))[3].entries, rows[0].entries); assert.deepEqual(steps, before, 'the list it was given is not changed');
+});
+
+test('a dragged row lands where its leading edge passes the middle of another row', () => {
+  const boxes = [[0, 100], [110, 100], [220, 40], [270, 100]].map(([top, height]) => ({ top, height }));
+  assert.equal(L.dropAt(boxes, 0, 0), 0); assert.equal(L.dropAt(boxes, 0, 55), 0); assert.equal(L.dropAt(boxes, 0, 65), 1); assert.equal(L.dropAt(boxes, 0, 145), 2); assert.equal(L.dropAt(boxes, 0, 9999), 3);
+  assert.equal(L.dropAt(boxes, 3, -25), 3); assert.equal(L.dropAt(boxes, 3, -35), 2); assert.equal(L.dropAt(boxes, 3, -9999), 0); assert.equal(L.dropAt([boxes[0]], 0, 500), 0);
+});
+
+test('a step that cannot be changed here says why, and one that can says nothing', () => {
+  const E = 'Overlay Model Effect', F = 'Overlay Model Fill', fx = S.effects.find(f => f.label === 'Chase'), args = C.commandArgs(fx, C.defaults(fx)), why = (...steps) => { const r = L.rows(steps)[0], text = L.whyNot(r, groups, S.effects); assert.equal(!text, r.kind === 'wait' || !!L.rowLook(r, groups, S.effects), text || r.kind); return text; };
+  const effect = (on, state = 'Enabled', name = fx.fpp, dir = 'Horizontal') => L.cmd(E, on, state, name, dir, ...args.slice(1));
+  assert.equal(why(effect('All-Windows'), L.wait(5)), ''); assert.equal(why(L.wait(5)), '');
+  for (const r of L.rows(S.playlists.Christmas.mainPlaylist)) assert.equal(L.whyNot(r, groups, S.effects), '');
+  assert.match(why({ ...effect('All-Windows'), enabled: 0 }), /switched off in FPP/);
+  assert.match(why(effect('W1-Top'), effect('W2-Top')), /2 light commands/);
+  assert.match(why(effect('Tree')), /“Tree”/); assert.match(why(effect('W1-Top,W2-Top')), /W1-Top and W2-Top/);
+  assert.match(why(effect('All-Windows', 'Enabled', 'WLED - Nonsense')), /“Nonsense”/);
+  assert.match(why(effect('All-Windows', 'Transparent')), /“Transparent”/); assert.match(why(effect('All-Windows', 'Enabled', fx.fpp, 'Vertical')), /“Vertical”/);
+  assert.match(why(L.cmd('Overlay Model State', 'All-Windows', 'Enabled')), /“Overlay Model State”/);
+  assert.match(why(L.cmd(F, 'W1-Top', 'Enabled', '#FF0000'), L.cmd(F, 'W2-Top', 'Enabled', '#00FF00')), /only some of the rows/);
+  assert.match(why({ type: 'command', command: 'Volume Set', args: ['5'] }), /“Volume Set”/); assert.match(why({ type: 'both', sequenceName: 'a.fseq', mediaName: 'a.mp3' }), /sequence/); assert.match(why({ type: 'media', mediaName: 'a.mp3' }), /music or video/);
+  assert.match(why(L.offStep(names)), /only turns lights off/);
+});

@@ -13,7 +13,7 @@ const minute = s => s.page.$$eval('#week .gut span:not(.sun)', l => { const h = 
 test('the week shows every scheduled show, and opening it changes nothing in FPP', async t => {
   const s = await open(t); assert.equal(await s.text('#cal-name'), 'December 20 to December 26');
   assert.deepEqual((await blocks(s)).filter(b => /^[05]/.test(b)), ['0 Christmas 4:45 to 10:00', '5 Christmas 4:45 to 10:00', '5 Quiet evening 10:00 to 12:00']);
-  assert.equal((await blocks(s)).length, 9); assert.deepEqual(s.state.log, []); await s.shot('week');
+  assert.equal((await blocks(s)).length, 9); assert.deepEqual(s.state.log, []); assert.ok(await s.page.$$eval('#week .show', l => l.every(b => b.querySelectorAll('canvas').length === 1)), 'one picture per show'); await s.shot('week');
 });
 
 test('the month shows each day’s shows with their times, and switches back to the week', async t => {
@@ -88,4 +88,32 @@ test('on a phone both calendars fit, and a day in the month opens that day', asy
   const s = await open(t, { phone: true }); await s.fits('The week'); assert.equal(await s.count('#week .col'), 1); await s.shot('phone-week');
   await s.press('Month'); await s.fits('The month'); await until(async () => assert.ok(await s.count('#month .mini i') > 20)); await s.shot('phone-month');
   await s.click('#month .cell[aria-label*="December 9:"]'); await s.says('#week .day', /Wednesday 9/); await s.fits('The day');
+});
+
+// An overnight show, and the hours the week is drawn for.
+const late = st => { Object.assign(st.schedule[0], { startTime: '18:00:00', endTime: '02:00:00' }); st.schedule[1].enabled = 0; };
+test('the week is about the night: an overnight show is one block, with midnight inside the day', async t => {
+  const s = await open(t, {}, late), all = await blocks(s); assert.equal(all.length, 7); assert.equal(all[0], '0 Christmas 6:00 PM to 2:00 AM');
+  const box = await s.page.evaluate(() => { const c = document.querySelector('.col[data-d="1"]').getBoundingClientRect(), b = document.querySelector('.col[data-d="1"] .show').getBoundingClientRect(), m = document.querySelector('.col[data-d="1"] .midnight').getBoundingClientRect(); return { cut: b.top < c.top || b.bottom > c.bottom, share: (b.bottom - b.top) / (c.bottom - c.top), midnight: m.top > b.top && m.top < b.bottom }; });
+  assert.ok(!box.cut && box.midnight && box.share > .6, JSON.stringify(box)); assert.ok(!(await s.all('#week .gut span')).some(h => /^(6|7|8|9|10|11) AM|^1 PM/.test(h)), 'no daytime hours'); await s.shot('week-night');
+  await s.press('Month'); await until(async () => assert.equal(await cell(s, 'December 25'), 'Friday, December 25: Christmas 6:00 PM to 2:00 AM')); await s.shot('month-night');
+});
+
+test('an evening and its early morning as two entries meet at midnight, and the morning one is still changed on its own day', async t => {
+  const s = await open(t, {}, st => { Object.assign(st.schedule[0], { startTime: '18:00:00', endTime: '24:00:00' }); st.schedule[1] = { ...copy(st.schedule[0]), day: 2, startTime: '00:00:00', endTime: '02:00:00' }; });
+  assert.deepEqual((await blocks(s)).filter(b => /^[12]/.test(b)), ['1 Christmas 6:00 to 12:00', '1 Christmas 12:00 AM to 2:00 AM', '2 Christmas 6:00 to 12:00']);
+  const px = await minute(s), b = await s.point('.col[data-d="1"] .show[data-id="1"] .grip.b'); await s.drag(b, [b[0], b[1] - 60 * px]); await s.says('#ed-form p', /plays on Tuesday, midnight to 1:00 AM/);
+  await s.press('Save to FPP'); await s.says('#sched-note', /^Saved/); assert.deepEqual([s.state.schedule[1].day, s.state.schedule[1].startTime, s.state.schedule[1].endTime], [2, '00:00:00', '01:00:00']);
+});
+
+test('drawing past midnight makes one overnight entry, and drawing after midnight uses the next day', async t => {
+  const s = await open(t, {}, st => { st.schedule[0].day = 0; }), px = await minute(s), at = async (d, m) => { const [x, y] = await s.point('.col[data-d="' + d + '"] .midnight'); return [x, y + m * px]; };
+  await s.drag(await at(1, -180), await at(1, 60)); await s.says('#ed-form p', /plays on Monday, 9:00 PM to 1:00 AM/); await s.press('Cancel');
+  await s.drag(await at(1, 15), await at(1, 75)); await s.says('#ed-form p', /plays on Tuesday, 12:15 AM to 1:15 AM/);
+  await until(async () => assert.ok((await blocks(s)).some(b => /^1 .*12:15 AM/.test(b)), 'it is drawn where it was made')); await s.press('Cancel');
+});
+
+test('a day in the month shows one show with its times, and says when there is another', async t => {
+  const s = await open(t); await s.press('Month'); await until(async () => assert.equal(await s.count('#month .cell:not(.other) .chip'), 31));
+  const text = d => s.page.$eval('#month .cell[aria-label*="December ' + d + ':"]', e => e.innerText.trim().replace(/\s*\n+\s*/g, ' ')); assert.equal(await text(24), '24 Christmas 4:45 to 10:00'); assert.match(await text(25), /^25 Christmas 4:45 to 10:00 \+ Quiet evening$/);
 });

@@ -35,3 +35,10 @@ test('with the seven groups made by hand: they are used, never changed, and a ru
   await s.click('[data-view=setup]'); await setUp(s); assert.deepEqual(JSON.parse(s.state.files['model-overlays.json']).models.slice(0, 8), copy(mine.models));
   await uninstall(s); assert.deepEqual(JSON.parse(s.state.files['model-overlays.json']), copy(mine));
 });
+
+test('“All lights off” wins when it is pressed while a look is still starting', async t => {
+  const s = await open(t, { 'model-overlays.json': JSON.stringify({ models: seven() }) });
+  await s.page.evaluate(() => { const real = window.fetch; window.fetch = async (u, o) => { if (o && /Overlay Model Effect/.test(o.body) && !/Stop Effects/.test(o.body)) await new Promise(r => setTimeout(r, 600)); return real(u, o); }; }); // a player that is slow to start a look
+  await s.click('#how [data-v=loop]'); await s.click('#play'); await s.click('#off'); await s.says('#fx-note', /are off/);
+  await new Promise(r => setTimeout(r, 1500)); assert.deepEqual(running(s), []); assert.match(await s.text('#fx-note'), /are off/);
+});

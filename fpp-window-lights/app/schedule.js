@@ -24,8 +24,8 @@ window.ScheduleScreen = function (H) {
   // FPP works out what it will really play. Only an entry that is being edited is worked out here.
   async function fetchPage() {
     const days = page(), here = () => { const now = page(); return now.length === days.length && +now[0] === +days[0]; };
-    // From a day early, for a show that runs past midnight into the first day.
-    try { const r = await api('fppd/schedule/range?start=' + midnight(days[0], -1) / 1000 + '&end=' + midnight(days[days.length - 1], 1) / 1000); if (here()) fromFpp = (r.schedule || {}).items || []; }
+    // A day more on both sides, for what is skipped on the first day and the early morning after the last.
+    try { const r = await api('fppd/schedule/range?start=' + midnight(days[0], -1) / 1000 + '&end=' + midnight(days[days.length - 1], 2) / 1000); if (here()) fromFpp = (r.schedule || {}).items || []; }
     catch { if (here()) fromFpp = null; }
   }
   async function save(next) {
@@ -39,26 +39,25 @@ window.ScheduleScreen = function (H) {
 
   // ---- One small picture per show, copied onto every day it plays ----
   const pics = new Map();
-  // step: a tall block shows several looks at once, each one step further into the show.
-  function pic(name, step) {
-    const key = step + '|' + name;
-    if (!pics.has(key)) { const p = shows[name]; if (!p) return null; const base = step ? pic(name, 0) : null, now = performance.now(), q = { cv: el('canvas', { width: 480, height: 200 }), moments: base ? base.moments : H.moments(p), runs: base ? base.runs : [], from: (base ? base.from : now) - step * H.EACH }; pics.set(key, q); H.frame(q, now); }
-    return pics.get(key);
+  function pic(name) {
+    if (!pics.has(name)) { const p = shows[name]; if (!p) return null; const now = performance.now(), q = { cv: el('canvas', { width: 480, height: 200 }), moments: H.moments(p), runs: [], from: now }; pics.set(name, q); H.frame(q, now); }
+    return pics.get(name);
   }
   const onto = (cv, q) => { const g = cv.getContext('2d'); if (q) g.drawImage(q.cv, 0, 0, cv.width, cv.height); else { g.fillStyle = '#17212A'; g.fillRect(0, 0, cv.width, cv.height); } };
-  const mini = (name, step) => { const cv = el('canvas', { width: 240, height: 100 }); cv.dataset.show = name; cv.dataset.step = step || 0; cv.setAttribute('aria-hidden', 'true'); onto(cv, pic(name, step || 0)); return cv; };
-  function paintAll(only) { for (const cv of document.querySelectorAll('#schedule canvas[data-show]')) if (!only || cv.dataset.show === only) onto(cv, pic(cv.dataset.show, +cv.dataset.step)); }
+  const mini = name => { const cv = el('canvas', { width: 240, height: 100 }); cv.dataset.show = name; cv.setAttribute('aria-hidden', 'true'); onto(cv, pic(name)); return cv; };
+  function paintAll(only) { for (const cv of document.querySelectorAll('#schedule canvas[data-show]')) if (!only || cv.dataset.show === only) onto(cv, pic(cv.dataset.show)); }
   let last = 0;
   function tick(now) {
     requestAnimationFrame(tick);
     if (document.hidden || S.view !== 'schedule' || !H.moving() || now - last < 100) return;
-    last = now; const seen = new Set([...document.querySelectorAll('#schedule canvas[data-show]')].map(c => c.dataset.step + '|' + c.dataset.show));
+    last = now; const seen = new Set([...document.querySelectorAll('#schedule canvas[data-show]')].map(c => c.dataset.show));
     for (const n of seen) { const q = pics.get(n); if (q) H.frame(q, now); } paintAll();
   }
   requestAnimationFrame(tick);
 
   // ---- The week ----
   const blocks = () => K.plan(sched, page(), { sunOf: sun, fpp: fromFpp, draft: item });
+  // The week is drawn from the late afternoon until 2 AM, or longer when a show needs it.
   let scale = null; // { lo, hi, px } of what is on screen, so a drag doesn't make the hours jump
   function draw() {
     if (!sched) return;
@@ -74,18 +73,20 @@ window.ScheduleScreen = function (H) {
   }
   function drawWeek() {
     const start = sunday(), today = L.dayName(new Date()), all = blocks(), wide = !phone(), suns = [0, 1, 2, 3, 4, 5, 6].map(d => sun(midnight(start, d)));
-    if (!drag) { const lo = Math.floor((Math.min(16 * 60, suns[0].SunSet - 60, ...all.map(b => b.a))) / 60), hi = Math.min(lo + 24, Math.ceil(Math.max(24 * 60, ...all.map(b => b.b)) / 60)); scale = { lo, hi, px: HEIGHT / ((hi - lo) * 60) }; }
+    if (!drag) { const lo = Math.floor((Math.min(16 * 60, suns[0].SunSet - 60, ...all.map(b => b.a))) / 60), hi = Math.min(lo + 24, Math.ceil(Math.max(26 * 60, ...all.map(b => b.b)) / 60)); scale = { lo, hi, px: HEIGHT / ((hi - lo) * 60) }; }
     const { lo, hi, px } = scale, y = m => (m - lo * 60) * px, box = $('week'), days = wide ? [0, 1, 2, 3, 4, 5, 6] : [at.getDay()], every = hi - lo > 14 ? 3 : hi - lo > 9 ? 2 : 1, set = suns[days[0]].SunSet;
     box.style.gridTemplateColumns = '58px repeat(' + days.length + ',minmax(0,1fr))';
-    const hours = Array.from({ length: hi - lo + 1 }, (_, n) => lo + n).filter(h => !((h - lo) % every)), gut = el('div', { className: 'gut' }, ...hours.filter(h => h > lo && h < hi && Math.abs(y(h * 60) - y(set)) > 24).map(h => { const s = el('span', { textContent: L.clock(h * 60).replace(':00', '') }); s.style.top = y(h * 60) + 'px'; return s; }));
+    const hours = Array.from({ length: hi - lo + 1 }, (_, n) => lo + n).filter(h => !(h % every)), gut = el('div', { className: 'gut' }, ...hours.filter(h => h > lo && h < hi && Math.abs(y(h * 60) - y(set)) > 24).map(h => { const s = el('span', { textContent: L.clock(h * 60).replace(':00', '') }); s.style.top = y(h * 60) + 'px'; return s; }));
     if (set > lo * 60 && set < hi * 60) { const s = el('span', { className: 'sun' }, 'Sunset', el('br'), L.clock(set).replace(' PM', '')); s.style.top = y(set) + 'px'; gut.append(s); }
     gut.style.height = HEIGHT + 'px';
     const cols = days.map(d => {
       const col = el('div', { className: 'col' }), at = v => Math.max(0, Math.min(100, y(v) / HEIGHT * 100)).toFixed(1) + '%';
-      col.dataset.d = d; col.style.cssText = 'height:' + HEIGHT + 'px;background:linear-gradient(#2F5877 ' + at(suns[d].SunRise + 60) + ',#2F5877 ' + at(suns[d].SunSet - 90) + ',#5B4A63 ' + at(suns[d].SunSet) + ',#142433 ' + at(suns[d].Dusk + 25) + ',#0B131B 100%)';
+      col.dataset.d = d; col.style.cssText = 'height:' + HEIGHT + 'px;background:linear-gradient(#2F5877 ' + at(suns[d].SunRise + 60) + ',#2F5877 ' + at(suns[d].SunSet - 90) + ',#5B4A63 ' + at(suns[d].SunSet) + ',#142433 ' + at(suns[d].Dusk + 25) + ',#0B131B ' + at(1440) + ',#0B131B ' + at(suns[d].SunRise + 1380) + ',#5B4A63 ' + at(suns[d].SunRise + 1440) + ',#2F5877 ' + at(suns[d].SunRise + 1500) + ')';
       for (const h of hours) { const i = el('i'); i.style.top = y(h * 60) + 'px'; col.append(i); }
+      const mid = el('i', { className: 'midnight' }); mid.style.top = y(1440) + 'px'; col.append(mid);
       const line = el('i', { className: 'set' }); line.style.top = y(suns[d].SunSet) + 'px'; col.append(line);
-      if (L.dayName(midnight(start, d)) === today) { const n = new Date(), i = el('i', { className: 'now' }), m = n.getHours() * 60 + n.getMinutes(); if (m > lo * 60) { i.style.top = y(m) + 'px'; col.append(i); } }
+      const n = new Date(), m = (n.getHours() * 60 + n.getMinutes() + 720) % 1440 + 720; // the early morning is still last night
+      if (L.dayName(midnight(start, d + (m >= 1440 ? 1 : 0))) === today) { const i = el('i', { className: 'now' }); if (m > lo * 60 && m < hi * 60) { i.style.top = y(m) + 'px'; col.append(i); } }
       all.filter(b => b.d === d).forEach(b => col.append(block(b, y))); return col;
     });
     const keep = document.activeElement && document.activeElement.closest('.show'), focus = keep && [keep.dataset.id, keep.parentNode.dataset.d];
@@ -96,24 +97,28 @@ window.ScheduleScreen = function (H) {
       const p = el('button', { type: 'button', onclick: () => { at = n; draw(); } }, el('span', { className: L.dayName(n) === today ? 'today' : '', textContent: n.toLocaleDateString('en-US', { weekday: 'short' }) }), el('span', { textContent: n.getDate() }), m); p.setAttribute('aria-pressed', String(d === at.getDay())); p.setAttribute('aria-label', L.DAY[d] + ' ' + n.getDate()); return p;
     }));
   }
-  const brief = b => L.clock(b.a).replace(/ .M/, '') + (b.b > b.a ? ' to ' + L.clock(b.b).replace(/ .M/, '') : '');
-  // How many looks fit under the name, at most four, and never more than the show has.
-  function pictures(name, h) {
-    const box = $('week'), n = phone() ? 1 : 7, w = Math.min(300, (box.clientWidth - 58) / n - 32) * 5 / 12 + 4, q = shows[name] && pic(name, 0), free = h - (phone() ? 52 : 44), room = Math.floor(free / w);
-    if (!room && free >= 36) { const cv = mini(name, 0); cv.style.width = (free - 6) * 12 / 5 + 'px'; return [cv]; }
-    return Array.from({ length: Math.max(0, Math.min(4, room, q ? q.moments.length : 1)) }, (_, k) => mini(name, k));
+  // AM and PM are left out for an evening, where they are clear.
+  const brief = b => b.a >= 720 && b.b <= 1440 ? times(b).replace(/ .M/g, '') : times(b);
+  // The picture under the name, as large as the block allows.
+  function picture(name, h) {
+    const wide = Math.min(300, ($('week').clientWidth - 58) / (phone() ? 1 : 7) - 32), free = h - (phone() ? 58 : 50), cv = mini(name);
+    if (free < 30) return []; if (free < wide * 5 / 12) cv.style.width = free * 12 / 5 + 'px'; return [cv];
   }
   // ---- The month ----
   function drawMonth() {
     const days = page(), all = blocks(), today = L.dayName(new Date()), small = phone(), held = document.activeElement && document.activeElement.closest('#month .cell'), focus = held && held.dataset.d;
     const cells = days.map((n, d) => {
-      const list = all.filter(b => b.d === d), name = b => L.isShow(b.e) ? b.e.playlist : b.e.command, most = list.length > 3 ? 2 : 3;
+      const list = all.filter(b => b.d === d), name = b => L.isShow(b.e) ? b.e.playlist : b.e.command, main = K.lead(list), more = list.filter(b => b !== main);
       const cell = el('button', { type: 'button', className: 'cell' + (n.getMonth() === at.getMonth() ? '' : ' other') + (L.dayName(n) === today ? ' today' : ''), onclick: () => { if (!dragged) go(n, 'week'); } }, el('b', { textContent: n.getDate() }));
       cell.dataset.d = d; cell.setAttribute('aria-label', n.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }) + ': ' + (list.map(b => name(b) + ' ' + times(b) + (b.skipped ? ', skipped' : '')).join('; ') || 'nothing scheduled'));
       const color = b => L.isShow(b.e) ? colorOf(b.e.playlist) : '#A9B8C4';
-      // A phone has no room for words, so each show is a bar from noon to 4 AM, in its color.
-      if (small) cell.append(el('span', { className: 'mini' }, ...list.filter(b => !b.skipped).map(b => { const i = el('i'), y = m => Math.max(0, Math.min(100, (m - 720) / 9.6)); i.style.cssText = '--c:' + color(b) + ';top:' + y(b.a) + '%;height:' + Math.max(8, y(b.b) - y(b.a)) + '%'; return i; })));
-      else cell.append(...list.slice(0, most).map(b => { const c = el('span', { className: 'chip' + (b.skipped ? ' skipped' : '') + (item && item.i === b.id ? ' picked' : '') }, ...(L.isShow(b.e) ? [mini(b.e.playlist)] : []), el('span', {}, el('b', { textContent: name(b) }), el('small', { textContent: b.skipped ? 'Skipped' : brief(b) }))); c.style.setProperty('--c', color(b)); return c; }), ...(list.length > most ? [el('small', { textContent: list.length - most + ' more' })] : []));
+      // A phone has no room for words, so each show is a bar from noon to noon, in its color.
+      if (small) cell.append(el('span', { className: 'mini' }, ...list.filter(b => !b.skipped).map(b => { const i = el('i'), y = m => Math.max(0, Math.min(100, (m - 720) / 14.4)); i.style.cssText = '--c:' + color(b) + ';top:' + y(b.a) + '%;height:' + Math.max(8, y(b.b) - y(b.a)) + '%'; return i; })));
+      // There is rarely more than one show on a day, so one is drawn large. Any other is named below it.
+      else if (main) {
+        const c = el('span', { className: 'chip' + (main.skipped ? ' skipped' : '') + (item && item.i === main.id ? ' picked' : '') }, ...(L.isShow(main.e) ? [mini(main.e.playlist)] : []), el('b', { textContent: name(main) }), el('small', { textContent: main.skipped ? 'Skipped' : brief(main) }));
+        c.style.setProperty('--c', color(main)); cell.append(c, ...(more.length ? [el('small', { textContent: '+ ' + (more.length > 1 ? more.length + ' more' : name(more[0])) })] : []));
+      }
       return cell;
     });
     $('month').replaceChildren(...days.slice(0, 7).map(n => el('div', { className: 'day', textContent: n.toLocaleDateString('en-US', { weekday: small ? 'narrow' : 'short' }) })), ...cells);
@@ -122,12 +127,12 @@ window.ScheduleScreen = function (H) {
   const times = b => L.clock(b.a) + (b.b > b.a ? ' to ' + L.clock(b.b) : '');
   function block(b, y) {
     const { e, id } = b, show = L.isShow(e), h = Math.max(20, (b.b - b.a) * scale.px - 2), name = show ? e.playlist : e.command, gone = show && !Number(e.sequence) && !playlists.includes(e.playlist), picked = item && item.i === id;
-    const face = el('button', { type: 'button' }, el('b', { textContent: name }), ...(h > 36 ? [el('small', { textContent: b.skipped ? 'Skipped' : gone ? 'Show missing' : brief(b) })] : []), ...(show ? pictures(name, h) : []));
-    face.setAttribute('aria-label', name + ', ' + L.DAY[b.d] + ', ' + times(b) + (b.skipped ? ', skipped because another show is playing' : '') + (gone ? ', this show no longer exists' : ''));
+    const face = el('button', { type: 'button' }, el('b', { textContent: name }), ...(h > 36 ? [el('small', { textContent: b.skipped ? 'Skipped' : gone ? 'Show missing' : brief(b) })] : []), ...(show ? picture(name, h) : []));
+    face.setAttribute('aria-label', name + ', ' + L.DAY[b.day % 7] + ', ' + times(b) + (b.skipped ? ', skipped because another show is playing' : '') + (gone ? ', this show no longer exists' : ''));
     face.onclick = () => { if (dragged) return; if (show) { if (!picked) pick(id); } else say('sched-note', name + ' is an FPP command. Change it on the regular FPP site.'); };
-    face.onkeydown = ev => { const d = { ArrowUp: -SNAP, ArrowDown: SNAP }[ev.key]; if (!d || !show) return; ev.preventDefault(); if (!picked) pick(id); shift('move', copy(item.e), d, b.d); draw(); drawForm(); };
+    face.onkeydown = ev => { const d = { ArrowUp: -SNAP, ArrowDown: SNAP }[ev.key]; if (!d || !show) return; ev.preventDefault(); if (!picked) pick(id); shift('move', copy(item.e), d, b.day); draw(); drawForm(); };
     const box = el('div', { className: 'show' + (b.skipped ? ' skipped' : '') + (picked ? ' picked' : '') + (show ? '' : ' command') }, face, ...(show ? [el('div', { className: 'grip a' }), el('div', { className: 'grip b' })] : []));
-    box.dataset.id = id; box.style.cssText = '--c:' + (gone ? '#C9584E' : show ? colorOf(name) : '#A9B8C4') + ';top:' + y(b.a) + 'px;height:' + h + 'px;z-index:' + (40 - (id < 0 ? sched.length : id)); return box;
+    box.dataset.id = id; box.dataset.day = b.day; box.style.cssText = '--c:' + (gone ? '#C9584E' : show ? colorOf(name) : '#A9B8C4') + ';top:' + y(b.a) + 'px;height:' + h + 'px;z-index:' + (40 - (id < 0 ? sched.length : id)); return box;
   }
   function shift(how, base, by, d) {
     const s = sun(midnight(sunday(), d)), at = L.span(base, s); let e = base;
@@ -143,20 +148,22 @@ window.ScheduleScreen = function (H) {
     addEventListener('pointermove', move); addEventListener('pointerup', end); addEventListener('pointercancel', end);
   }
   // Measured on the calendar itself, because a drag redraws the columns.
+  // A place in a column as a weekday in FPP and a minute of it. After midnight that is the next day.
+  const spot = (col, m) => { const d = +col.dataset.d + (m >= 1440 ? 1 : 0); return { day: midnight(sunday(), d), m: Math.max(0, m % 1440), past: m >= 1440 ? 1440 : 0 }; };
   const minuteAt = ev => scale.lo * 60 + (ev.clientY - $('week').querySelector('.col').getBoundingClientRect().top) / scale.px;
   $('week').addEventListener('pointerdown', ev => {
     const col = ev.target.closest('.col'); if (!col || ev.button || !sched) return;
-    const box = ev.target.closest('.show'), d = +col.dataset.d, y0 = ev.clientY; dragged = false;
+    const box = ev.target.closest('.show'), y0 = ev.clientY; dragged = false;
     if (box) {
-      const id = +box.dataset.id, held = box.classList.contains('picked'); if (box.classList.contains('command') || (ev.pointerType !== 'mouse' && !held)) return;
+      const id = +box.dataset.id, day = +box.dataset.day, held = box.classList.contains('picked'); if (box.classList.contains('command') || (ev.pointerType !== 'mouse' && !held)) return;
       const how = ev.target.classList.contains('grip') ? (ev.target.classList.contains('a') ? 'a' : 'b') : 'move'; let base = null; drag = {};
-      follow(m => { const by = round((m.clientY - y0) / scale.px); if (!base) { if (Math.abs(m.clientY - y0) < 5) return; if (!item || item.i !== id) pick(id, true); base = copy(item.e); dragged = true; } if (by !== drag.by) { drag.by = by; shift(how, base, by, d); draw(); drawForm(); } }, () => { if (base) { draw(); drawForm(); } });
+      follow(m => { const by = round((m.clientY - y0) / scale.px); if (!base) { if (Math.abs(m.clientY - y0) < 5) return; if (!item || item.i !== id) pick(id, true); base = copy(item.e); dragged = true; } if (by !== drag.by) { drag.by = by; shift(how, base, by, day); draw(); drawForm(); } }, () => { if (base) { draw(); drawForm(); } });
     } else if (ev.pointerType === 'mouse') {
-      const from = Math.floor(minuteAt(ev) / SNAP) * SNAP; let made = false; drag = {};
-      follow(m => { if (Math.abs(m.clientY - y0) < 8 && !made) return; const to = round(minuteAt(m)), a = Math.min(from, to), b = Math.max(from, to, a + SNAP); if (!made) { made = true; dragged = true; create(midnight(sunday(), d), a, b, null, true); } if (item) { const s = sun(midnight(sunday(), d)); Object.assign(item.e, L.moved(L.moved(item.e, 'startTime', Math.min(a, 1425), s), 'endTime', b, s)); draw(); drawForm(); } }, () => { if (made) draw(); });
+      const p = spot(col, Math.floor(minuteAt(ev) / SNAP) * SNAP), from = p.m; let made = false; drag = {};
+      follow(m => { if (Math.abs(m.clientY - y0) < 8 && !made) return; const to = Math.max(0, round(minuteAt(m)) - p.past), a = Math.min(from, to), b = Math.max(from, to, a + SNAP); if (!made) { made = true; dragged = true; create(p.day, a, b, null, true); } if (item) { const s = sun(p.day); Object.assign(item.e, L.moved(L.moved(item.e, 'startTime', Math.min(a, 1425), s), 'endTime', b, s)); draw(); drawForm(); } }, () => { if (made) draw(); });
     }
   });
-  $('week').addEventListener('click', ev => { const col = ev.target.closest('.col'); if (!col || dragged || ev.target.closest('.show') || !sched) return; const a = Math.min(1410, Math.floor(minuteAt(ev) / 30) * 30); create(midnight(sunday(), +col.dataset.d), a, a + 120); });
+  $('week').addEventListener('click', ev => { const col = ev.target.closest('.col'); if (!col || dragged || ev.target.closest('.show') || !sched) return; const p = spot(col, Math.floor(minuteAt(ev) / 30) * 30); create(p.day, p.m, p.m + 120); });
   // A new entry on one weekday. Over Christmas it follows the season each year, otherwise it runs for a month.
   function create(day, a, b, name, quiet) {
     if (!playlists.length) return say('sched-note', 'Make a show first, on the Shows screen.');
@@ -173,7 +180,7 @@ window.ScheduleScreen = function (H) {
       b.addEventListener('pointerdown', ev => {
         if (ev.button || ev.pointerType !== 'mouse') return; ev.preventDefault(); const x0 = ev.clientX, y0 = ev.clientY; let ghost = null; drag = {};
         follow(m => { if (!ghost) { if (Math.hypot(m.clientX - x0, m.clientY - y0) < 6) return; dragged = true; ghost = el('div', { className: 'ghost' }, mini(n)); document.body.append(ghost); } ghost.style.left = m.clientX - 66 + 'px'; ghost.style.top = m.clientY - 10 + 'px'; },
-          m => { if (!ghost) return; ghost.remove(); const under = document.elementFromPoint(m.clientX, m.clientY), col = under && under.closest('#week .col'), cell = under && under.closest('#month .cell'); if (col) { const a = Math.max(0, Math.min(1410, round(minuteAt(m)))); create(midnight(sunday(), +col.dataset.d), a, a + 120, n); } else if (cell) create(page()[+cell.dataset.d], null, null, n); });
+          m => { if (!ghost) return; ghost.remove(); const under = document.elementFromPoint(m.clientX, m.clientY), col = under && under.closest('#week .col'), cell = under && under.closest('#month .cell'); if (col) { const p = spot(col, round(minuteAt(m))); create(p.day, p.m, p.m + 120, n); } else if (cell) create(page()[+cell.dataset.d], null, null, n); });
       });
       return b;
     }));
