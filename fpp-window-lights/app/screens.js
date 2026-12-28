@@ -90,9 +90,7 @@ window.WindowScreens = function (X) {
   $('new-box').onsubmit = async e => {
     e.preventDefault(); const name = $('new-name').value.trim();
     try {
-      if (!name) throw new Error('Give the show a name.');
-      if (!/^[\w][\w .,'()&!-]*$/.test(name)) throw new Error('Use letters, numbers, spaces and dashes in the name.');
-      if ((await list()).some(n => n.toLowerCase() === name.toLowerCase())) throw new Error('You already have a show called ' + name + '.');
+      const bad = L.nameProblem(name, await list()); if (bad) throw new Error(bad);
       await loadLive();
       const p = { name, desc: '', version: 3, repeat: 0, loopCount: 0, leadIn: [], mainPlaylist: [], leadOut: [] }, off = names().length ? [L.offStep(names())] : [], from = $('new-from').value;
       if (from === 'off') p.mainPlaylist = off; else p.leadOut = off;
@@ -213,7 +211,7 @@ window.WindowScreens = function (X) {
     } catch (x) { say('edit-note', 'Not deleted. ' + x.message); }
   });
 
-  const schedule = window.ScheduleScreen({ ...X, C, L, copy, same, say, twice, list, getShow, about, loadLive, moments: p => about(p).moments, frame, EACH, moving, picture, unpicture: cv => { watch.unobserve(cv); pictures.delete(cv); } });
+  const schedule = window.ScheduleScreen({ ...X, C, L, copy, same, say, twice, list, getShow, putShow, about, loadLive, moments: p => about(p).moments, frame, EACH, moving, picture, unpicture: cv => { watch.unobserve(cv); pictures.delete(cv); } });
 
   addEventListener('beforeunload', e => { if (ed && ed.dirty) e.preventDefault(); });
   let view = '';

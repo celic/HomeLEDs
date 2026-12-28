@@ -96,3 +96,4 @@ body.fixed{height:100vh;display:flex;flex-direction:column;overflow:hidden}
 .part{position:relative}.look.held{transition:none;position:relative;z-index:3;border-color:var(--sun);box-shadow:0 10px 28px #000a}
 @media(prefers-reduced-motion:reduce){.sorting .look{transition:none}}
 @media(max-width:700px){.look{grid-template-columns:26px 92px minmax(0,1fr);gap:8px 10px}.stay{flex-wrap:wrap;gap:4px 8px}.look input[type=number]{width:76px;flex:none}}
+#season-note{margin:10px 0 14px}.twins{display:grid;gap:10px}.twins p{font-size:15px}.lane-name .say{color:var(--sun)}

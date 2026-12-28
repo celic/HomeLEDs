@@ -164,10 +164,14 @@ window.ScheduleScreen = function (H) {
     }
   });
   $('week').addEventListener('click', ev => { const col = ev.target.closest('.col'); if (!col || dragged || ev.target.closest('.show') || !sched) return; const p = spot(col, Math.floor(minuteAt(ev) / 30) * 30); create(p.day, p.m, p.m + 120); });
+  // A show that is in the schedule already has its entry opened, never a second one made.
+  function reopen(name) { const l = L.others(sched, name, -1), i = l.find(n => Number(sched[n].enabled)) ?? l[0]; pick(i); say('sched-note', name + ' is already in the schedule, so this is its entry.'); }
   // A new entry on one weekday. Over Christmas it follows the season each year, otherwise it runs for a month.
+  // The show for a new entry: one that has none yet, if there is one.
+  const free = () => { const l = playlists.filter(n => !L.others(sched, n, -1).length), from = l.length ? l : playlists; return from.includes('Christmas') ? 'Christmas' : from[0]; };
   function create(day, a, b, name, quiet) {
     if (!playlists.length) return say('sched-note', 'Make a show first, on the Shows screen.');
-    const e = L.newEntry(name || (item && item.i < 0 && item.e.playlist) || (playlists.includes('Christmas') ? 'Christmas' : playlists[0])), s = sun(day);
+    const e = L.newEntry(name || (item && item.i < 0 && item.e.playlist) || free()), s = sun(day);
     e.day = day.getDay(); if (!L.inSeason(e, day)) { e.startDate = L.dayName(day); e.endDate = L.dayName(midnight(day, 30)); }
     if (a === null) return begin(-1, e, quiet); // the usual sunset to bedtime
     e.startTime = '17:00:00'; begin(-1, L.moved(L.moved(e, 'startTime', a, s), 'endTime', b, s), quiet);
@@ -175,7 +179,7 @@ window.ScheduleScreen = function (H) {
   function drawTray() {
     if (drag) return;
     $('tray').replaceChildren(...playlists.map(n => {
-      const b = el('button', { type: 'button', onclick: () => { if (dragged) return; const days = page(), day = view === 'month' ? at : days[0], e = L.newEntry(n); if (!days.some(d => L.inSeason(e, d))) { e.startDate = L.dayName(day); e.endDate = L.dayName(midnight(day, 30)); } begin(-1, e); } }, mini(n), el('span', { textContent: n }));
+      const b = el('button', { type: 'button', onclick: () => { if (dragged || !sched) return; if (L.others(sched, n, -1).length) return reopen(n); const days = page(), day = view === 'month' ? at : days[0], e = L.newEntry(n); if (!days.some(d => L.inSeason(e, d))) { e.startDate = L.dayName(day); e.endDate = L.dayName(midnight(day, 30)); } begin(-1, e); } }, mini(n), el('span', { textContent: n }));
       b.style.setProperty('--c', colorOf(n)); b.setAttribute('aria-label', 'Schedule ' + n);
       b.addEventListener('pointerdown', ev => {
         if (ev.button || ev.pointerType !== 'mouse') return; ev.preventDefault(); const x0 = ev.clientX, y0 = ev.clientY; let ghost = null; drag = {};
@@ -191,17 +195,21 @@ window.ScheduleScreen = function (H) {
     const now = new Date(), first = new Date(now.getFullYear(), now.getMonth() - 1, 1), months = Array.from({ length: 13 }, (_, n) => new Date(first.getFullYear(), first.getMonth() + n, 1)), total = Math.round((months[12] - first) / 864e5), pct = n => n / total * 100 + '%';
     const shown = view === 'month' ? new Date(at.getFullYear(), at.getMonth(), 1) : sunday(), wide = view === 'month' ? new Date(at.getFullYear(), at.getMonth() + 1, 0).getDate() : 7, here = Math.round((shown - first) / 864e5), list = sched.map((e, i) => ({ e: item && item.i === i ? item.e : e, i })).concat(item && item.i < 0 ? [{ e: item.e, i: -1 }] : []);
     const head = el('div', { className: 'months' }, ...months.slice(0, 12).map(m => el('span', { textContent: m.toLocaleDateString('en-US', { month: phone() ? 'narrow' : 'short' }) }))); head.style.gridTemplateColumns = months.slice(0, 12).map((m, n) => Math.round((months[n + 1] - m) / 864e5) + 'fr').join(' ');
-    $('season').replaceChildren(el('div', { className: 'corner' }), head, ...list.flatMap(({ e, i }) => {
+    drawLeftovers();
+    $('season').replaceChildren(el('div', { className: 'corner' }), head, ...L.lanes(list).map(row => {
+      // One row per show. Only the entries that are on have bars, or the first one if none is.
+      const more = row.length - 1, bars = row.filter((x, n) => !n || Number(x.e.enabled)).map(({ e, i }) => {
       const show = L.isShow(e), on = !!Number(e.enabled), runs = L.seasons(e, first, total), name = show ? e.playlist : e.command, go = () => { if (dragged) return; if (show) { if (!item || item.i !== i) pick(i); } else say('sched-note', name + ' is an FPP command. Change it on the regular FPP site.'); };
       const label = el('button', { type: 'button', className: 'lane-name', onclick: go }, el('b', { textContent: name }), el('small', { textContent: !on ? 'Turned off' : show ? cap(L.timeText(e.startTime, e.startTimeOffset)) + ' to ' + L.timeText(e.endTime, e.endTimeOffset) : L.timeText(e.startTime, e.startTimeOffset) }));
       label.setAttribute('aria-label', (show ? L.sentence(e) : name) + ' ' + L.dateText(e) + (on ? '' : ', turned off'));
-      const lane = el('div', { className: 'lane' }, ...(runs || [{ from: 0, to: total }]).map(r => {
+      if (more) label.append(el('small', { className: 'say', textContent: 'Listed ' + (more > 1 ? more + 1 + ' times' : 'twice') }));
+      const lane = [...(runs || [{ from: 0, to: total }]).map(r => {
         const bar = el('div', { className: 'bar' + (on && runs ? '' : ' off'), title: L.dateText(e), onclick: go }); bar.style.left = pct(r.from); bar.style.width = pct(r.to - r.from);
         if (show && runs) for (const [side, which] of [['a', 'startDate'], ['b', 'endDate']]) {
           if ((side === 'a' && r.from === 0) || (side === 'b' && r.to === total)) continue;
           const grip = el('u', { className: side });
           grip.addEventListener('pointerdown', ev => {
-            if (ev.button) return; ev.preventDefault(); ev.stopPropagation(); const box = lane.getBoundingClientRect(); drag = {}; let started = false; const x0 = ev.clientX;
+            if (ev.button) return; ev.preventDefault(); ev.stopPropagation(); const box = bar.parentNode.getBoundingClientRect(); drag = {}; let started = false; const x0 = ev.clientX;
             follow(m => {
               if (!started) { if (Math.abs(m.clientX - x0) < 4) return; started = dragged = true; if (!item || item.i !== i) pick(i, true); }
               const n = Math.max(0, Math.min(total - 1, side === 'a' ? Math.round((m.clientX - box.left) / box.width * total) : Math.round((m.clientX - box.left) / box.width * total) - 1)), limit = side === 'a' ? Math.min(n, r.to - 1) : Math.max(n, r.from), day = L.dayName(midnight(first, limit));
@@ -211,11 +219,21 @@ window.ScheduleScreen = function (H) {
           bar.append(grip);
         }
         return bar;
-      }), ...(runs && runs.length ? [] : [el('em', { textContent: runs ? (L.over(e, L.dayName(now)) ? 'Over since ' : 'Runs ') + L.dateText(e) : L.dateText(e) })]));
+      }), ...(runs && runs.length ? [] : [el('em', { textContent: runs ? (L.over(e, L.dayName(now)) ? 'Over since ' : 'Runs ') + L.dateText(e) : L.dateText(e) })])];
+      return { label, lane, color: show ? colorOf(name) : '#A9B8C4' };
+      });
+      const { label, color } = bars[0], lane = el('div', { className: 'lane' }, ...bars.flatMap(b => b.lane));
       if (here > -wide && here < total) { const w = el('span', { className: 'here' }); w.style.left = pct(Math.max(0, here)); w.style.width = pct(wide); lane.append(w); }
-      for (const n of [label, lane]) n.style.setProperty('--c', show ? colorOf(name) : '#A9B8C4');
+      for (const n of [label, lane]) n.style.setProperty('--c', color);
       return [label, lane];
-    }), ...(list.length ? [] : [el('p', { className: 'soft', textContent: 'Nothing is scheduled yet.' })]));
+    }).flat(), ...(list.length ? [] : [el('p', { className: 'soft', textContent: 'Nothing is scheduled yet.' })]));
+  }
+  // Turned-off copies of a show that is also on only make the schedule harder to read, so they can go in one step.
+  function drawLeftovers() {
+    const extra = L.leftovers(sched), box = $('season-note'); box.hidden = !extra.length || !!item; if (box.hidden) return box.replaceChildren();
+    const names = [...new Set(extra.map(i => sched[i].playlist))].join(' and '), one = extra.length === 1, gone = el('button', { type: 'button', textContent: one ? 'Remove it' : 'Remove these ' + extra.length });
+    twice(gone, () => true, 'Really remove ' + (one ? 'it?' : 'them?'), async () => { try { await save(sched.filter((_, i) => !extra.includes(i))); draw(); say('sched-note', 'Removed. ' + names + (one ? ' has' : ' keep') + ' the entry that is turned on.'); } catch (x) { say('sched-note', 'Not removed. ' + x.message); } });
+    box.replaceChildren(el('span', { textContent: (one ? 'There is a turned-off extra entry for ' : 'There are ' + extra.length + ' turned-off extra entries for ') + names + '. ' + (one ? 'It never plays.' : 'They never play.') }), gone);
   }
   const cap = s => s[0].toUpperCase() + s.slice(1);
 
@@ -228,6 +246,7 @@ window.ScheduleScreen = function (H) {
   function drawForm() {
     const e = item.e, box = $('ed-form'), select = (value, options, work) => el('select', { onchange: ev => work(ev.target.value) }, ...options.map(([v, t]) => el('option', { value: v, textContent: t, selected: String(v) === String(value) })));
     const label = (t, ...kids) => el('label', {}, el('span', { className: 'label', textContent: t }), ...kids), days = L.daysOf(e.day), set = (k, v) => { e[k] = v; redraw(); };
+    const twins = L.others(sched, e.playlist, item.i), mine = item.i >= 0 && L.isShow(sched[item.i]) && sched[item.i].playlist === e.playlist, split = twins.length > 0 && (!mine || !!item.split);
     const line = el('p', { style: 'font-size:18px;font-weight:600', textContent: L.sentence(e) }), note = el('p', { className: 'say', id: 'ed-note' }); note.setAttribute('aria-live', 'polite');
     const refresh = () => { line.textContent = L.sentence(e); draw(); if (drawn !== e.playlist) { drawn = e.playlist; preview(); } }, redraw = () => { drawForm(); draw(); };
     const time = (which, title) => {
@@ -242,8 +261,9 @@ window.ScheduleScreen = function (H) {
     const names = playlists.includes(e.playlist) || !e.playlist ? playlists : [e.playlist, ...playlists];
     const dayBox = days ? el('div', { className: 'days' }, ...L.DAY.map((n, d) => { const b = el('button', { type: 'button', textContent: n.slice(0, 2), onclick: () => set('day', L.dayCode(days.includes(d) ? days.filter(x => x !== d) : [...days, d])) }); b.setAttribute('aria-label', n); b.setAttribute('aria-pressed', String(days.includes(d))); return b; }))
       : el('div', { className: 'row' }, el('span', { textContent: 'Plays ' + L.dayText(e.day) }), el('button', { type: 'button', textContent: 'Pick weekdays', onclick: () => set('day', 7) }));
-    const saveIt = el('button', { type: 'button', className: 'main grow', textContent: 'Save to FPP', onclick: () => busy(saveIt, async () => {
+    const saveIt = el('button', { type: 'button', className: 'main grow', textContent: split ? 'Copy the show and save' : 'Save to FPP', onclick: () => busy(saveIt, async () => {
       const bad = L.entryProblem(e); if (bad) { note.textContent = bad; return; }
+      if (split) try { await makeCopy(e); } catch (x) { note.textContent = 'Not saved. ' + x.message; return; }
       const next = copy(sched); if (item.i < 0) next.push(e); else next[item.i] = e;
       if (item.wins) { const at = next.indexOf(e); next.splice(at, 1); if (item.wins === 'yes') next.unshift(e); else next.push(e); }
       try { const late = await save(next); say('sched-note', 'Saved. ' + L.sentence(e) + late); close(); } catch (x) { if (item) note.textContent = 'Not saved. ' + x.message; else { say('sched-note', 'Not saved. ' + x.message); close(); } }
@@ -257,9 +277,29 @@ window.ScheduleScreen = function (H) {
       label('While it’s on', select(Number(e.repeat) || 0, [[1, 'Repeat until the end time'], [0, 'Play once'], ...(Number(e.repeat) > 1 ? [[e.repeat, 'Start again every ' + Number(e.repeat) / 100 + ' minutes']] : [])], v => { e.repeat = +v; })),
       ...(sched.length + (item.i < 0 ? 1 : 0) > 1 ? [label('If it overlaps another show', select(item.wins, [['', 'Keep FPP’s order'], ['yes', 'This one plays'], ['no', 'The other one plays']], v => { item.wins = v; }))] : []),
       el('label', { className: 'check' }, el('input', { type: 'checkbox', checked: !!Number(e.enabled), onchange: ev => { e.enabled = ev.target.checked ? 1 : 0; draw(); } }), 'Turned on')));
-    box.replaceChildren(line, label('Show', select(e.playlist, names.map(n => [n, n]), v => { e.playlist = v; e.sequence = 0; refresh(); })), el('div', {}, el('span', { className: 'label', textContent: 'Days' }), dayBox), time('startTime', 'Starts'), time('endTime', 'Ends'),
+    box.replaceChildren(line, label('Show', select(e.playlist, names.map(n => [n, n]), v => { e.playlist = v; e.sequence = 0; item.copy = ''; redraw(); })), ...(twins.length ? [twinBox(e, twins, mine, split)] : []), el('div', {}, el('span', { className: 'label', textContent: 'Days' }), dayBox), time('startTime', 'Starts'), time('endTime', 'Ends'),
       el('div', { className: 'two' }, date('startDate', 'First day'), date('endDate', 'Last day')), ...(L.isDate(e.startDate) && L.isDate(e.endDate) ? [el('label', { className: 'check' }, every, 'Every year')] : []), more, note, el('div', { className: 'row' }, saveIt, cancel, ...(item.i < 0 ? [] : [gone])));
     if (drawn !== e.playlist) { drawn = e.playlist; preview(); }
+  }
+
+  // What to do about a show that has another entry: open that one, remove it, or give this one its own copy of the show.
+  function twinBox(e, twins, mine, split) {
+    if (!item.copy) item.copy = L.copyName(e.playlist, playlists);
+    const about = t => cap(L.sentence(t).replace(e.playlist + ' plays ', '').replace(/\.$/, '')) + ', ' + L.dateText(t) + (Number(t.enabled) ? '' : ', turned off');
+    const named = el('label', {}, el('span', { className: 'label', textContent: 'Name of the copy' }), el('input', { type: 'text', id: 'copy-name', maxLength: 60, value: item.copy, oninput: ev => { item.copy = ev.target.value; } }));
+    const box = el('div', { className: 'tip twins' }, el('b', { textContent: mine ? e.playlist + ' is in the schedule more than once' : e.playlist + ' is already in the schedule' }), ...twins.map(n => {
+      const gone = el('button', { type: 'button', textContent: 'Remove' });
+      twice(gone, () => true, 'Really remove it?', async () => { try { await save(sched.filter((_, k) => k !== n)); if (n < item.i) item.i--; drawForm(); draw(); } catch (x) { if (item) $('ed-note').textContent = 'Not removed. ' + x.message; else say('sched-note', 'Not removed. ' + x.message); } });
+      return el('div', {}, el('p', { textContent: about(sched[n]) }), el('div', { className: 'row' }, el('button', { type: 'button', textContent: 'Open that one', onclick: () => pick(n) }), ...(mine ? [gone] : [])));
+    }), ...(mine ? [el('label', { className: 'check' }, el('input', { type: 'checkbox', id: 'split', checked: split, onchange: ev => { item.split = ev.target.checked; drawForm(); } }), 'Give this one its own copy of the show')] : [el('p', { className: 'soft', textContent: 'Each show has one schedule. To play it at other times too, this makes a separate copy that you can change on its own.' })]), ...(split ? [named] : []));
+    return box;
+  }
+  // The copy is a full show of its own in FPP. From then on the entry belongs to it.
+  async function makeCopy(e) {
+    const name = item.copy.trim(), used = await H.list(), bad = L.nameProblem(name, used); if (bad) throw new Error(bad);
+    if (!same(await api('schedule'), was)) throw new Error('The schedule was changed on the regular FPP site in the meantime. Cancel, then open this page again.');
+    const p = copy(await H.getShow(e.playlist)); p.name = name; await H.putShow(name, p); shows[name] = await H.getShow(name);
+    playlists = [...used, name].sort((a, b) => a.localeCompare(b)); e.playlist = name; item.copy = ''; item.split = false; drawForm(); draw();
   }
 
   // Another page, or the same page the other way. The date stays, so a week opens in its month and a day in its week.
