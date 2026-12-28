@@ -98,3 +98,22 @@ test('a step that cannot be changed here says why, and one that can says nothing
   assert.match(why({ type: 'command', command: 'Volume Set', args: ['5'] }), /“Volume Set”/); assert.match(why({ type: 'both', sequenceName: 'a.fseq', mediaName: 'a.mp3' }), /sequence/); assert.match(why({ type: 'media', mediaName: 'a.mp3' }), /music or video/);
   assert.match(why(L.offStep(names)), /only turns lights off/);
 });
+
+// One schedule entry per show.
+const planned = (playlist, more) => ({ ...L.newEntry(playlist), ...more });
+test('a second entry for the same show is noticed, commands and sequences are not', () => {
+  const list = [planned('Christmas'), planned('New Years'), planned('Christmas', { enabled: 0 }), planned('Christmas', { sequence: 1 }), { playlist: '', command: 'Volume Set', args: [] }, { playlist: '', command: 'Volume Set', args: [] }];
+  assert.deepEqual(L.others(list, 'Christmas', 0), [2]); assert.deepEqual(L.others(list, 'Christmas', -1), [0, 2]); assert.deepEqual(L.others(list, 'New Years', 1), []); assert.deepEqual(L.others(list, 'Easter', -1), []);
+});
+test('only a turned-off entry whose show has another one that is on counts as a leftover', () => {
+  const off = { enabled: 0 }; assert.deepEqual(L.leftovers([planned('A', off), planned('B', off), planned('B'), planned('A'), planned('C', off), planned('C', off), planned('D'), planned('D')]), [0, 1]); assert.deepEqual(L.leftovers([]), []);
+});
+test('the year has one row per show, with the entry that is on in front', () => {
+  const list = [planned('A', { enabled: 0 }), planned('B'), planned('A'), { playlist: '', command: 'X' }, { playlist: '', command: 'X' }].map((e, i) => ({ e, i }));
+  assert.deepEqual(L.lanes(list).map(l => l.map(x => x.i)), [[2, 0], [1], [3], [4]]);
+  assert.deepEqual(L.lanes([...list, { e: planned('A'), i: -1 }]).map(l => l.map(x => x.i)), [[2, 0], [1], [3], [4], [-1]], 'one being made has its own row');
+});
+test('a copy gets a free name that FPP can use', () => {
+  assert.equal(L.copyName('Christmas', ['Christmas']), 'Christmas 2'); assert.equal(L.copyName('Christmas', ['Christmas', 'christmas 2']), 'Christmas 3'); assert.equal(L.copyName('Christmas 2', ['Christmas', 'Christmas 2']), 'Christmas 3');
+  assert.equal(L.nameProblem('Christmas 2', ['Christmas']), ''); assert.match(L.nameProblem('', []), /name/); assert.match(L.nameProblem('a/b', []), /letters/); assert.match(L.nameProblem('christmas', ['Christmas']), /already have/);
+});

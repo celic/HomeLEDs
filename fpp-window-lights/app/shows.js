@@ -220,6 +220,26 @@
   const over = (e, today) => !yearly(e) && isDate(e.endDate) && e.endDate < today;
   const sentence = e => (e.playlist || 'A show') + ' plays ' + dayText(e.day) + ', ' + timeText(e.startTime, e.startTimeOffset) + ' to ' + timeText(e.endTime, e.endTimeOffset) + '.';
   const newEntry = playlist => ({ enabled: 1, sequence: 0, playlist, day: 7, startTime: 'SunSet', startTimeOffset: 0, endTime: '23:00:00', endTimeOffset: 0, repeat: 1, startDate: '0000-12-01', startDateOffset: 0, endDate: '0000-01-06', endDateOffset: 0, stopType: 0 });
+
+  // Every show has one entry in the schedule. FPP allows more, so these find the extra ones. A recorded sequence is not a show made here.
+  const same = (e, name) => isShow(e) && !Number(e.sequence) && e.playlist === name;
+  // The other entries of a show, next to the one at i (-1 for one that is not saved yet).
+  const others = (list, name, i) => list.flatMap((e, n) => n !== i && same(e, name) ? [n] : []);
+  // Turned-off entries of shows that have another one that is on.
+  const leftovers = list => list.flatMap((e, i) => isShow(e) && !Number(e.enabled) && others(list, e.playlist, i).some(n => Number(list[n].enabled)) ? [i] : []);
+  // Rows for the year, one per show: [{ e, i }] with the entry that is on first. Commands and an entry being made have their own.
+  function lanes(list) {
+    const rows = [], by = new Map();
+    for (const x of list) {
+      const key = x.i >= 0 && same(x.e, x.e.playlist) ? x.e.playlist : null;
+      if (key !== null && by.has(key)) by.get(key).push(x); else { const row = [x]; rows.push(row); if (key !== null) by.set(key, row); }
+    }
+    return rows.map(r => r.sort((a, b) => !!Number(b.e.enabled) - !!Number(a.e.enabled) || a.i - b.i));
+  }
+  const taken = (name, used) => used.some(n => n.toLowerCase() === name.toLowerCase());
+  function copyName(name, used) { const base = name.replace(/ \d+$/, ''); let k = 2; while (taken(base + ' ' + k, used)) k++; return base + ' ' + k; }
+  const nameProblem = (name, used) => !name ? 'Give the show a name.' : !/^[\w][\w .,'()&!-]*$/.test(name) ? 'Use letters, numbers, spaces and dashes in the name.' : taken(name, used) ? 'You already have a show called ' + name + '.' : '';
+
   // Sun times for a day in minutes after midnight, worked out as FPP does: 90.8 degrees for sunrise and sunset, 96 for dawn and dusk.
   function sunTimes(date, lat, lon) {
     const noon = new Date(date.getFullYear(), date.getMonth(), date.getDate(), 12), rad = Math.PI / 180, n = Math.floor(noon / 864e5 + 2440587.5 - 2451545 + 0.0008 + 0.5 - lon / 360) + 0.0009 - lon / 360;
@@ -280,6 +300,6 @@
   }
 
   const api = { ROWS, SOLID, STRIPS, SCENES, SUN, DAY, STOP, sceneLook, lookIds, lookCommands, cmd, wait, offStep, lookEntries, isLook, isOff, isOn, player, frames, leavesOn, rows, readArgs, rowLook, whyNot, moveRow, dropAt,
-    daysOf, dayCode, dayText, normTime, clock, timeText, isDate, yearly, dateText, isShow, over, sentence, newEntry, entryProblem, sunTimes, span, moved, dayName, inSeason, plays, seasons, withEnd };
+    daysOf, dayCode, dayText, normTime, clock, timeText, isDate, yearly, dateText, isShow, others, leftovers, lanes, copyName, nameProblem, over, sentence, newEntry, entryProblem, sunTimes, span, moved, dayName, inSeason, plays, seasons, withEnd };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Shows = api;
 })(this);

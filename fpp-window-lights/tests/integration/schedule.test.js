@@ -41,10 +41,10 @@ test('the arrows page through months, and the season ends where it should', asyn
 });
 
 test('dropping a show on a day in the month schedules it for that weekday', async t => {
-  const s = await open(t); await s.press('Month'); const to = await s.point('#month .cell[aria-label*="December 8:"]');
+  const s = await open(t, {}, st => { st.schedule.pop(); }); await s.press('Month'); const to = await s.point('#month .cell[aria-label*="December 8:"]');
   await s.drag(await s.point('#tray button[aria-label="Schedule Quiet evening"]'), to); await s.says('#ed-form p', /Quiet evening plays on Tuesday, sunset to 11:00 PM/);
-  assert.equal(await s.text('#cal-name'), 'December 2026', 'still the month'); assert.equal(s.state.schedule.length, 2, 'nothing is saved yet'); await s.shot('month-edit');
-  await s.press('Save to FPP'); await s.says('#sched-note', /^Saved/); assert.equal(s.state.schedule.length, 3); assert.equal(s.state.schedule[2].day, 2); assert.equal(s.state.reloads, 1);
+  assert.equal(await s.text('#cal-name'), 'December 2026', 'still the month'); assert.equal(s.state.schedule.length, 1, 'nothing is saved yet'); await s.shot('month-edit');
+  await s.press('Save to FPP'); await s.says('#sched-note', /^Saved/); assert.equal(s.state.schedule.length, 2); assert.equal(s.state.schedule[1].day, 2); assert.equal(s.state.reloads, 1);
 });
 
 test('dragging a show moves it or changes its times, and only Save sends it to FPP', async t => {
@@ -57,7 +57,7 @@ test('dragging a show moves it or changes its times, and only Save sends it to F
 });
 
 test('dropping a show on the week: an overlap is marked, and can be made to win', async t => {
-  const s = await open(t); await s.drag(await s.point('#tray button[aria-label="Schedule Quiet evening"]'), await s.point('.col[data-d="2"]', .5, .45));
+  const s = await open(t, {}, st => { st.schedule.pop(); }); await s.drag(await s.point('#tray button[aria-label="Schedule Quiet evening"]'), await s.point('.col[data-d="2"]', .5, .45));
   await until(async () => assert.ok((await blocks(s)).some(b => /^2 Quiet.*skipped/.test(b)))); await s.page.$eval('#ed-form details', e => { e.open = true; });
   await s.page.$$eval('#ed-form details select', l => { const x = l.find(e => [...e.options].some(o => o.value === 'yes')); x.value = 'yes'; x.dispatchEvent(new Event('change')); });
   await s.press('Save to FPP'); await s.says('#sched-note', /^Saved/); assert.equal(s.state.schedule[0].playlist, 'Quiet evening'); assert.equal(s.state.schedule[0].day, 2);
@@ -116,4 +116,42 @@ test('drawing past midnight makes one overnight entry, and drawing after midnigh
 test('a day in the month shows one show with its times, and says when there is another', async t => {
   const s = await open(t); await s.press('Month'); await until(async () => assert.equal(await s.count('#month .cell:not(.other) .chip'), 31));
   const text = d => s.page.$eval('#month .cell[aria-label*="December ' + d + ':"]', e => e.innerText.trim().replace(/\s*\n+\s*/g, ' ')); assert.equal(await text(24), '24 Christmas 4:45 to 10:00'); assert.match(await text(25), /^25 Christmas 4:45 to 10:00 \+ Quiet evening$/);
+});
+
+// One entry per show.
+const lanes = s => s.all('#season .lane-name');
+test('a show that is scheduled already is opened, never added twice', async t => {
+  const s = await open(t); await s.click('#tray button[aria-label="Schedule Christmas"]'); await s.says('#ed-form p', /Christmas plays every day, 15 min after sunset|Christmas plays every day, sunset to 10:00 PM/); await s.says('#sched-note', /already in the schedule/);
+  await s.press('Save to FPP'); await s.says('#sched-note', /^Saved/); assert.equal(s.state.schedule.length, 2); assert.equal((await lanes(s)).length, 2);
+});
+
+test('a second time for the same show makes a separate copy, or opens the first', async t => {
+  const s = await open(t), before = copy(s.state.playlists.Christmas), was = copy(s.state.schedule);
+  const drop = async () => s.drag(await s.point('#tray button[aria-label="Schedule Christmas"]'), await s.point('.col[data-d="2"]', .5, .1)); await drop();
+  await s.says('.twins', /already in the schedule/); await s.shot('schedule-copy'); await s.press('Open that one'); await until(async () => assert.equal(await s.count('.twins'), 0)); await s.press('Cancel');
+  await drop(); assert.equal(await s.page.$eval('#copy-name', e => e.value), 'Christmas 2'); await s.set('#copy-name', 'Quiet evening'); await s.press('Copy the show and save'); await s.says('#ed-note', /already have a show/); assert.deepEqual(s.state.schedule, was);
+  await s.set('#copy-name', 'Christmas morning'); await s.press('Copy the show and save'); await s.says('#sched-note', /^Saved/);
+  assert.deepEqual(s.state.schedule.map(e => e.playlist), ['Christmas', 'Quiet evening', 'Christmas morning']); assert.deepEqual(s.state.schedule.slice(0, 2), was);
+  const p = s.state.playlists['Christmas morning']; assert.equal(p.name, 'Christmas morning'); assert.deepEqual(p.mainPlaylist, before.mainPlaylist); assert.deepEqual(p.leadOut, before.leadOut); assert.deepEqual(s.state.playlists.Christmas, before);
+  await until(async () => assert.equal((await lanes(s)).length, 3));
+});
+
+test('picking a scheduled show in another entry asks for a copy too', async t => {
+  const s = await open(t); await s.click('.col[data-d="5"] .show[data-id="1"] button'); await s.set('#ed-form select', 'Christmas'); await s.says('.twins', /already in the schedule/);
+  await s.press('Copy the show and save'); await s.says('#sched-note', /^Saved/); assert.deepEqual(s.state.schedule.map(e => e.playlist), ['Christmas', 'Christmas 2']);
+});
+
+const doubled = st => { const [a, b] = st.schedule; st.schedule = [{ ...copy(a), enabled: 0, startDate: '0000-12-20' }, { ...copy(b), enabled: 0 }, b, a]; };
+test('doubles that are already in FPP share one row, and the turned-off ones can go in one step', async t => {
+  const s = await open(t, {}, doubled), keep = copy(s.state.schedule.slice(2)); assert.equal(await s.count('#season .lane'), 2); const rows = await lanes(s); assert.match(rows[0], /^Christmas .*Sunset to 10:00 PM.*twice/); assert.ok(!rows.some(r => /Turned off/.test(r)));
+  await s.says('#season-note', /2 turned-off extra entries for Christmas and Quiet evening/); await s.page.$eval('#season', e => e.scrollIntoView({ block: 'end' })); await s.shot('year-doubles'); assert.equal(s.state.schedule.length, 4, 'nothing goes by itself');
+  await s.press('Remove these 2'); await s.press('Really remove them?'); await until(() => assert.deepEqual(s.state.schedule, keep)); await until(async () => assert.ok(!(await s.count('#season-note button')))); assert.ok(!(await lanes(s)).some(r => /twice/.test(r)));
+});
+
+test('one double can be removed, or given its own copy, from its entry', async t => {
+  const s = await open(t, {}, doubled); await s.click('.col[data-d="1"] .show button'); await s.says('.twins', /more than once/); await s.press('Remove', '.twins'); await s.press('Really remove it?');
+  await until(() => assert.deepEqual(s.state.schedule.map(e => [e.playlist, e.enabled]), [['Quiet evening', 0], ['Quiet evening', 1], ['Christmas', 1]])); await until(async () => assert.equal(await s.count('.twins'), 0));
+  await s.press('Save to FPP'); await s.says('#sched-note', /^Saved/); assert.equal(s.state.schedule.length, 3);
+  await s.click('.col[data-d="5"] .show[data-id="1"] button'); await s.click('#split'); await s.press('Copy the show and save'); await s.says('#sched-note', /^Saved/);
+  assert.deepEqual(s.state.schedule.map(e => e.playlist), ['Quiet evening', 'Quiet evening 2', 'Christmas']); assert.ok(s.state.playlists['Quiet evening 2']);
 });
